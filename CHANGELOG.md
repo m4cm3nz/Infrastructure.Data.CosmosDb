@@ -10,11 +10,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - CI workflow (`.github/workflows/ci.yml`) running build and tests on every push and pull request to `master`, plus a CI status badge in the README. Repository tooling only — no change to the published library.
 - Community health files: issue templates (bug report, feature request), pull request template, `CONTRIBUTING.md` and `CODE_OF_CONDUCT.md`. Repository documentation only — no change to the published library.
+- `LICENSE` file (MIT). The package already declared `PackageLicenseExpression` MIT; GitHub now detects the license too.
+- `.github/dependabot.yml`: weekly NuGet and GitHub Actions updates, minor and patch grouped. Major updates of `Microsoft.Extensions.*`, `Microsoft.AspNetCore.*`, `Microsoft.Data.*`, `System.*` and `Infrastructure.Data.*` packages are ignored, because the major version follows .NET.
+- `.editorconfig`, shared by the `Infrastructure.Data.*` and `Person.Model.*` repositories. Style rules are suggestions only.
+- Package validation (`EnablePackageValidation`) in the library project, with baseline version `10.2.1`. `dotnet pack` now fails on an accidental breaking change against 10.2.1 in a minor or patch release.
 
 ### Changed
 - Integration test fixture (`CosmosEmulatorFixture`) now probes the emulator gateway port and, once it is open, polls `ReadAccountAsync` for up to ~90 s before declaring the emulator unavailable. This lets the suite be run immediately after starting the emulator (no manual warm-up wait), while still skipping fast when no emulator is listening. Test-infrastructure only — no change to the published library.
 - `.gitignore` now excludes `.claude/` (Claude Code local state).
 - CI and publish workflows aligned with the shared workflow standard: `actions/checkout@v7`, `actions/setup-dotnet@v6`, `dotnet-version: 10.0.x`. CI and publish run only the unit tests (`Infrastructure.Data.CosmosDb.Tests`); the integration tests need the Cosmos DB Emulator. `publish.yml` now fails when the tag is not `v` + the csproj `<Version>`. Repository tooling only — no change to the published library.
+- Package metadata: `NeutralLanguage` set to `en` (was `en-US`). The library has no resources, so this has no runtime effect. `PackageId` is now explicit (same value as before), and `Title` is set to the package id (10.2.1 had no title).
+- `GeneratePackageOnBuild` removed from the library project: `dotnet build` no longer writes a `.nupkg`. The publish workflow already runs `dotnet pack`.
+
+### Fixed
+- Package readme: `PackageReadmeFile` and the packed file now use `README.md`, the real file name. The package entry was `readme.md`, which does not match the file on case-sensitive file systems.
 
 ### Security
 - Workflows run with least privilege: top-level `permissions: contents: read` (publish adds only `id-token: write` at job level), `persist-credentials: false` on every checkout, and no `${{ }}` expressions inside `run:` scripts (the NuGet API key goes through `env:`).
