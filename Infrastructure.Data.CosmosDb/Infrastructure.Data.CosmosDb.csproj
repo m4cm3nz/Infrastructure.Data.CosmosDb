@@ -28,8 +28,8 @@
 
 	<ItemGroup>
 		<PackageReference Include="Infrastructure.Data.Abstractions" Version="8.0.0" />
-		<PackageReference Include="Microsoft.Azure.Cosmos" Version="3.61.0" />
-		<PackageReference Include="Microsoft.Extensions.Options" Version="10.0.8" />
+		<PackageReference Include="Microsoft.Azure.Cosmos" Version="3.65.0" />
+		<PackageReference Include="Microsoft.Extensions.Options" Version="10.0.16" />
 		<None Include="..\README.md" Pack="true" PackagePath="\" />
 		<None Include="..\CHANGELOG.md" Pack="true" PackagePath="\" />
 	</ItemGroup>
