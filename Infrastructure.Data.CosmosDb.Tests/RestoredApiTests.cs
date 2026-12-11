@@ -50,6 +50,15 @@ namespace Infrastructure.Data.CosmosDb.Tests
         }
 
         [Test]
+        public void Restored_constructors_use_the_SDK_default_serializer_not_System_Text_Json()
+        {
+            var options = Repository<FakeEntity>.CreateClientOptions(new Settings());
+
+            Assert.That(options.Serializer, Is.Null);
+            Assert.That(options.SerializerOptions, Is.Null);
+        }
+
+        [Test]
         public void TimeOut_roundtrips_as_a_string()
         {
             var settings = new Settings { TimeOut = "100" };
