@@ -5,7 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
-using Xunit;
+using NUnit.Framework;
 
 namespace Infrastructure.Data.CosmosDb.Tests
 {
@@ -13,42 +13,42 @@ namespace Infrastructure.Data.CosmosDb.Tests
 
     public class FakeEntity
     {
-        public string Id { get; set; }
-        public string Name { get; set; }
+        public string? Id { get; set; }
+        public string? Name { get; set; }
     }
 
     public class FakeEntityWithJsonProperty
     {
         [JsonPropertyName("id")]
-        public string DocumentId { get; set; }
-        public string Name { get; set; }
+        public string? DocumentId { get; set; }
+        public string? Name { get; set; }
     }
 
     public class FakeNestedHeader
     {
-        public string VersionCode { get; set; }
+        public string? VersionCode { get; set; }
     }
 
     public class FakeEntityWithNestedPk
     {
-        public string Id { get; set; }
-        public FakeNestedHeader Header { get; set; }
-        public string Name { get; set; }
+        public string? Id { get; set; }
+        public FakeNestedHeader? Header { get; set; }
+        public string? Name { get; set; }
     }
 
     // A nested type whose C# property name differs from its JSON name.
     public class FakeNestedHeaderWithJsonName
     {
         [JsonPropertyName("VersionCode")]
-        public string Code { get; set; }
+        public string? Code { get; set; }
     }
 
     public class FakeEntityWithJsonNamedNestedPk
     {
-        public string Id { get; set; }
+        public string? Id { get; set; }
         [JsonPropertyName("Header")]
-        public FakeNestedHeaderWithJsonName ResponseHeader { get; set; }
-        public string Name { get; set; }
+        public FakeNestedHeaderWithJsonName? ResponseHeader { get; set; }
+        public string? Name { get; set; }
     }
 
     // --- Test repositories ---
@@ -62,7 +62,7 @@ namespace Infrastructure.Data.CosmosDb.Tests
         protected override Task<FakeEntity> ReadItemInternalAsync(string id)
         {
             store.TryGetValue(id, out var v);
-            return Task.FromResult(v);
+            return Task.FromResult(v!);
         }
 
         protected override Task<IEnumerable<FakeEntity>> QueryAllItemsInternalAsync()
@@ -108,7 +108,7 @@ namespace Infrastructure.Data.CosmosDb.Tests
         protected override Task<FakeEntity> ReadItemInternalAsync(string id, PartitionKey partitionKey)
         {
             store.TryGetValue(id, out var v);
-            return Task.FromResult(v);
+            return Task.FromResult(v!);
         }
     }
 
@@ -121,7 +121,7 @@ namespace Infrastructure.Data.CosmosDb.Tests
         protected override Task<FakeEntityWithJsonProperty> ReadItemInternalAsync(string id)
         {
             store.TryGetValue(id, out var v);
-            return Task.FromResult(v);
+            return Task.FromResult(v!);
         }
 
         protected override Task<dynamic> CreateItemInternalAsync(FakeEntityWithJsonProperty item)
@@ -152,7 +152,7 @@ namespace Infrastructure.Data.CosmosDb.Tests
         protected override Task<FakeEntityWithJsonProperty> ReadItemInternalAsync(string id, PartitionKey partitionKey)
         {
             store.TryGetValue(id, out var v);
-            return Task.FromResult(v);
+            return Task.FromResult(v!);
         }
     }
 
@@ -178,7 +178,7 @@ namespace Infrastructure.Data.CosmosDb.Tests
         protected override Task<FakeEntity> ReadItemInternalAsync(string id)
         {
             store.TryGetValue(id, out var v);
-            return Task.FromResult(v);
+            return Task.FromResult(v!);
         }
 
         protected override Task DeleteItemInternalAsync(string id)
@@ -205,7 +205,7 @@ namespace Infrastructure.Data.CosmosDb.Tests
         protected override Task<FakeEntity> ReadItemInternalAsync(string id, PartitionKey partitionKey)
         {
             store.TryGetValue(id, out var v);
-            return Task.FromResult(v);
+            return Task.FromResult(v!);
         }
     }
 
@@ -218,7 +218,7 @@ namespace Infrastructure.Data.CosmosDb.Tests
         protected override Task<FakeEntityWithNestedPk> ReadItemInternalAsync(string id)
         {
             store.TryGetValue(id, out var v);
-            return Task.FromResult(v);
+            return Task.FromResult(v!);
         }
 
         protected override Task<dynamic> CreateItemInternalAsync(FakeEntityWithNestedPk item)
@@ -249,7 +249,7 @@ namespace Infrastructure.Data.CosmosDb.Tests
         protected override Task<FakeEntityWithNestedPk> ReadItemInternalAsync(string id, PartitionKey partitionKey)
         {
             store.TryGetValue(id, out var v);
-            return Task.FromResult(v);
+            return Task.FromResult(v!);
         }
     }
 
@@ -260,7 +260,7 @@ namespace Infrastructure.Data.CosmosDb.Tests
         public TestRepositoryThrowsOnLegacyPath() : base("/Header.VersionCode") { }
 
         protected override Task<FakeEntityWithNestedPk> ReadItemInternalAsync(string id, PartitionKey partitionKey)
-            => Task.FromResult<FakeEntityWithNestedPk>(null);
+            => Task.FromResult<FakeEntityWithNestedPk>(null!);
 
         protected override Task DeleteItemInternalAsync(string id, PartitionKey partitionKey)
             => Task.CompletedTask;
@@ -279,21 +279,21 @@ namespace Infrastructure.Data.CosmosDb.Tests
 
     public class RepositoryTests
     {
-        [Fact]
+        [Test]
         public async Task Add_And_GetById_Should_Work()
         {
             var repo = new TestRepository();
             var entity = new FakeEntity { Name = "test" };
 
             var id = await repo.Add(entity);
-            Assert.NotNull(id);
+            Assert.That(id, Is.Not.Null);
 
             var fetched = await repo.GetByID(id);
-            Assert.NotNull(fetched);
-            Assert.Equal("test", fetched.Name);
+            Assert.That(fetched, Is.Not.Null);
+            Assert.That(fetched.Name, Is.EqualTo("test"));
         }
 
-        [Fact]
+        [Test]
         public async Task Update_Should_Replace()
         {
             var repo = new TestRepository();
@@ -304,10 +304,10 @@ namespace Infrastructure.Data.CosmosDb.Tests
             await repo.Update(entity, id);
 
             var fetched = await repo.GetByID(id);
-            Assert.Equal("updated", fetched.Name);
+            Assert.That(fetched.Name, Is.EqualTo("updated"));
         }
 
-        [Fact]
+        [Test]
         public async Task DeleteBy_Id_Should_Remove()
         {
             var repo = new TestRepository();
@@ -316,10 +316,10 @@ namespace Infrastructure.Data.CosmosDb.Tests
 
             await repo.DeleteBy(id);
             var fetched = await repo.GetByID(id);
-            Assert.Null(fetched);
+            Assert.That(fetched, Is.Null);
         }
 
-        [Fact]
+        [Test]
         public async Task DeleteBy_Entity_Should_Remove()
         {
             var repo = new TestRepository();
@@ -328,10 +328,10 @@ namespace Infrastructure.Data.CosmosDb.Tests
 
             await repo.DeleteBy(entity);
             var fetched = await repo.GetByID(entity.Id);
-            Assert.Null(fetched);
+            Assert.That(fetched, Is.Null);
         }
 
-        [Fact]
+        [Test]
         public async Task GetAll_Should_Return_All_Items()
         {
             var repo = new TestRepository();
@@ -339,24 +339,24 @@ namespace Infrastructure.Data.CosmosDb.Tests
             await repo.Add(new FakeEntity { Name = "b" });
 
             var results = await repo.GetAll();
-            Assert.Equal(2, results.Count());
+            Assert.That(results.Count(), Is.EqualTo(2));
         }
 
-        [Fact]
+        [Test]
         public async Task Add_With_JsonPropertyName_Should_Resolve_Id()
         {
             var repo = new TestRepositoryWithJsonProperty();
             var entity = new FakeEntityWithJsonProperty { Name = "test" };
 
             var id = await repo.Add(entity);
-            Assert.NotNull(id);
+            Assert.That(id, Is.Not.Null);
 
             var fetched = await repo.GetByID(id);
-            Assert.NotNull(fetched);
-            Assert.Equal("test", fetched.Name);
+            Assert.That(fetched, Is.Not.Null);
+            Assert.That(fetched.Name, Is.EqualTo("test"));
         }
 
-        [Fact]
+        [Test]
         public async Task DeleteBy_Entity_With_JsonPropertyName_Should_Remove()
         {
             var repo = new TestRepositoryWithJsonProperty();
@@ -365,10 +365,10 @@ namespace Infrastructure.Data.CosmosDb.Tests
 
             await repo.DeleteBy(entity);
             var fetched = await repo.GetByID(entity.DocumentId);
-            Assert.Null(fetched);
+            Assert.That(fetched, Is.Null);
         }
 
-        [Fact]
+        [Test]
         public async Task GetAll_With_Predicate_Should_Filter()
         {
             var repo = new TestRepository();
@@ -376,12 +376,12 @@ namespace Infrastructure.Data.CosmosDb.Tests
             await repo.Add(new FakeEntity { Name = "b" });
 
             var results = await repo.GetAll(x => x.Name == "a");
-            Assert.Single(results);
+            Assert.That(results, Has.Exactly(1).Items);
         }
 
         // --- Partition key dispatch tests ---
 
-        [Fact]
+        [Test]
         public async Task DeleteBy_Id_Calls_StringId_Overload()
         {
             var repo = new TrackingRepository();
@@ -390,11 +390,11 @@ namespace Infrastructure.Data.CosmosDb.Tests
 
             await repo.DeleteBy(id);
 
-            Assert.True(repo.StringOverloadCalled);
-            Assert.False(repo.EntityOverloadCalled);
+            Assert.That(repo.StringOverloadCalled, Is.True);
+            Assert.That(repo.EntityOverloadCalled, Is.False);
         }
 
-        [Fact]
+        [Test]
         public async Task DeleteBy_Entity_Calls_Entity_Overload()
         {
             var repo = new TrackingRepository();
@@ -403,28 +403,28 @@ namespace Infrastructure.Data.CosmosDb.Tests
 
             await repo.DeleteBy(entity);
 
-            Assert.True(repo.EntityOverloadCalled);
-            Assert.False(repo.StringOverloadCalled);
+            Assert.That(repo.EntityOverloadCalled, Is.True);
+            Assert.That(repo.StringOverloadCalled, Is.False);
         }
 
         // --- Partition key path validation tests ---
 
-        [Fact]
+        [Test]
         public void Constructor_WithInvalidPartitionKeyPath_DoesNotThrow()
         {
             // Unresolvable path falls back to PartitionKey.None — not a hard error.
             var repo = new InvalidPkPathRepository();
-            Assert.NotNull(repo);
+            Assert.That(repo, Is.Not.Null);
         }
 
-        [Fact]
+        [Test]
         public void Constructor_WithValidNestedPartitionKeyPath_DoesNotThrow()
         {
             var repo = new TestRepositoryWithNestedPk();
-            Assert.NotNull(repo);
+            Assert.That(repo, Is.Not.Null);
         }
 
-        [Fact]
+        [Test]
         public async Task Add_And_Delete_WithNestedPartitionKey_Should_Work()
         {
             var repo = new TestRepositoryWithNestedPk();
@@ -435,16 +435,16 @@ namespace Infrastructure.Data.CosmosDb.Tests
             };
 
             var id = await repo.Add(entity);
-            Assert.NotNull(id);
+            Assert.That(id, Is.Not.Null);
 
             await repo.DeleteBy(entity);
             var fetched = await repo.GetByID(entity.Id, "v1");
-            Assert.Null(fetched);
+            Assert.That(fetched, Is.Null);
         }
 
         // --- New two-argument API tests ---
 
-        [Fact]
+        [Test]
         public async Task GetByID_WithPartitionKey_ReturnsCorrectEntity()
         {
             var repo = new TestRepositoryWithNestedPk();
@@ -452,22 +452,22 @@ namespace Infrastructure.Data.CosmosDb.Tests
             var id = (string)await repo.Add(entity);
 
             var fetched = await repo.GetByID(id, "v1");
-            Assert.NotNull(fetched);
-            Assert.Equal("test", fetched.Name);
+            Assert.That(fetched, Is.Not.Null);
+            Assert.That(fetched.Name, Is.EqualTo("test"));
         }
 
-        [Fact]
+        [Test]
         public async Task FindByID_WithPartitionKey_ReturnsTrueForExisting()
         {
             var repo = new TestRepositoryWithNestedPk();
             var entity = new FakeEntityWithNestedPk { Name = "test", Header = new FakeNestedHeader { VersionCode = "v1" } };
             var id = (string)await repo.Add(entity);
 
-            Assert.True(await repo.FindByID(id, "v1"));
-            Assert.False(await repo.FindByID("does-not-exist", "v1"));
+            Assert.That(await repo.FindByID(id, "v1"), Is.True);
+            Assert.That(await repo.FindByID("does-not-exist", "v1"), Is.False);
         }
 
-        [Fact]
+        [Test]
         public async Task DeleteBy_WithPartitionKey_RemovesEntity()
         {
             var repo = new TestRepositoryWithNestedPk();
@@ -476,10 +476,10 @@ namespace Infrastructure.Data.CosmosDb.Tests
 
             await repo.DeleteBy(id, "v1");
             var fetched = await repo.GetByID(id, "v1");
-            Assert.Null(fetched);
+            Assert.That(fetched, Is.Null);
         }
 
-        [Fact]
+        [Test]
         public async Task DeleteBy_WithPartitionKey_Calls_StringPk_Overload()
         {
             var repo = new TrackingRepository();
@@ -488,21 +488,21 @@ namespace Infrastructure.Data.CosmosDb.Tests
 
             await repo.DeleteBy(id, "any-pk");
 
-            Assert.True(repo.StringPkOverloadCalled);
-            Assert.False(repo.StringOverloadCalled);
-            Assert.False(repo.EntityOverloadCalled);
+            Assert.That(repo.StringPkOverloadCalled, Is.True);
+            Assert.That(repo.StringOverloadCalled, Is.False);
+            Assert.That(repo.EntityOverloadCalled, Is.False);
         }
 
         // --- JsonPropertyName fallback in partition key path resolution ---
 
-        [Fact]
+        [Test]
         public void Constructor_WithJsonPropertyNamedPartitionKey_DoesNotThrow()
         {
             var repo = new TestRepositoryWithJsonNamedNestedPk();
-            Assert.NotNull(repo);
+            Assert.That(repo, Is.Not.Null);
         }
 
-        [Fact]
+        [Test]
         public async Task Add_WithJsonPropertyNamedPartitionKey_ResolvesKeyFromEntity()
         {
             var repo = new TestRepositoryWithJsonNamedNestedPk();
@@ -514,24 +514,24 @@ namespace Infrastructure.Data.CosmosDb.Tests
 
             var id = await repo.Add(entity);
             var fetched = await repo.GetByID((string)id, "v2");
-            Assert.NotNull(fetched);
-            Assert.Equal("test", fetched.Name);
+            Assert.That(fetched, Is.Not.Null);
+            Assert.That(fetched.Name, Is.EqualTo("test"));
         }
 
         // --- Legacy path throws when PK is configured ---
 
-        [Fact]
+        [Test]
         public async Task GetByID_LegacyOverload_WhenPkConfigured_ThrowsInvalidOperationException()
         {
             var repo = new TestRepositoryThrowsOnLegacyPath();
-            await Assert.ThrowsAsync<InvalidOperationException>(() => repo.GetByID("any-id"));
+            await Assert.ThatAsync(() => repo.GetByID("any-id"), Throws.TypeOf<InvalidOperationException>());
         }
 
-        [Fact]
+        [Test]
         public async Task DeleteBy_LegacyOverload_WhenPkConfigured_ThrowsInvalidOperationException()
         {
             var repo = new TestRepositoryThrowsOnLegacyPath();
-            await Assert.ThrowsAsync<InvalidOperationException>(() => repo.DeleteBy("any-id"));
+            await Assert.ThatAsync(() => repo.DeleteBy("any-id"), Throws.TypeOf<InvalidOperationException>());
         }
     }
 
@@ -551,7 +551,7 @@ namespace Infrastructure.Data.CosmosDb.Tests
         protected override Task<FakeEntityWithJsonNamedNestedPk> ReadItemInternalAsync(string id, PartitionKey partitionKey)
         {
             store.TryGetValue(id, out var v);
-            return Task.FromResult(v);
+            return Task.FromResult(v!);
         }
 
         protected override Task<dynamic> CreateItemInternalAsync(FakeEntityWithJsonNamedNestedPk item)

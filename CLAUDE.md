@@ -11,8 +11,8 @@ built on `Microsoft.Azure.Cosmos` v3. `Repository<TEntity>` implements `IReposit
 ## Layout
 
 - `Infrastructure.Data.CosmosDb/`: the library (`Repository.cs`, `Settings.cs`, `CosmosServiceExtensions.cs`, `CosmosStjSerializer.cs`).
-- `Infrastructure.Data.CosmosDb.Tests/`: unit tests (xUnit). No database needed.
-- `Infrastructure.Data.CosmosDb.IntegrationTests/`: integration tests (xUnit). They need the Cosmos DB Emulator and skip when it is not available.
+- `Infrastructure.Data.CosmosDb.Tests/`: unit tests (NUnit). No database needed.
+- `Infrastructure.Data.CosmosDb.IntegrationTests/`: integration tests (NUnit). They need the Cosmos DB Emulator and skip when it is not available.
 - `README.md` is also the NuGet package README: every link and image must be absolute.
 
 ## Build and test

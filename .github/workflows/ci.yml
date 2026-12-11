@@ -32,4 +32,4 @@ jobs:
       # Unit tests only. The integration tests (Infrastructure.Data.CosmosDb.IntegrationTests)
       # need the Cosmos DB Emulator, so they do not run in CI.
       - name: Test
-        run: dotnet test Infrastructure.Data.CosmosDb.Tests -c Release --no-build --logger "console;verbosity=normal"
+        run: dotnet test -c Release --no-build --logger "console;verbosity=normal"
