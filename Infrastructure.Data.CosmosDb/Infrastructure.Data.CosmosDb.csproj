@@ -23,7 +23,7 @@
 		<FileVersion>10.2.2.0</FileVersion>
 		<!-- Breaking-change guard: dotnet pack fails if the public API breaks against the last published 10.x version. -->
 		<EnablePackageValidation>true</EnablePackageValidation>
-		<PackageValidationBaselineVersion>10.2.1</PackageValidationBaselineVersion>
+		<PackageValidationBaselineVersion>10.2.2</PackageValidationBaselineVersion>
 	</PropertyGroup>
 
 	<ItemGroup>
