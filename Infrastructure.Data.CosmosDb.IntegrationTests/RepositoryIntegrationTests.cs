@@ -80,7 +80,7 @@ namespace Infrastructure.Data.CosmosDb.IntegrationTests
             new(CosmosEmulator.Client, CosmosEmulator.CreateOptions("Tenants", "/tenantId"));
 
         private TenantNullPkRepository CreateTenantNullPkRepo() =>
-            new(CosmosEmulator.Client, CosmosEmulator.CreateOptions("TenantsNullPk", "/tenantId"));
+            new(CosmosEmulator.Client, CosmosEmulator.CreateOptions("Tenants", "/tenantId"));
 
         [Test]
         public async Task Add_And_GetById_Should_Work()
