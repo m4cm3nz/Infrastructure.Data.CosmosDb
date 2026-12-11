@@ -353,7 +353,7 @@ dotnet test Infrastructure.Data.CosmosDb.IntegrationTests    # integration tests
 
 The unit tests always run. CI runs only the unit tests.
 
-The integration tests connect to a Cosmos DB Emulator at `https://localhost:8081` and are skipped automatically if it is not available — they never block the build. The test fixture probes the gateway and, once the port is open, waits up to ~90 s for the emulator to finish starting before running, so you can launch the emulator and run the tests right away without guessing a warm-up delay. Run with a verbose logger (`-v normal`) to see the skip reason.
+The integration tests connect to a Cosmos DB Emulator at `https://localhost:8081` and are skipped automatically if it is not available — they never block the build. The first test probes the gateway and, once the port is open, waits up to ~90 s for the emulator to finish starting, so you can launch the emulator and run the tests right away without guessing a warm-up delay. The tests use NUnit and call `Assert.Ignore` when the emulator does not answer; run with a verbose logger (`-v normal`) to see the reason. Set `COSMOS_REQUIRED=true` to make them fail instead of skip.
 
 ### Option 1 — Windows native emulator
 

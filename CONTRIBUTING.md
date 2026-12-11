@@ -50,7 +50,7 @@ design can be discussed first.
   mock or override the protected members exposed by the repository base class.
 - Integration tests (`Infrastructure.Data.CosmosDb.IntegrationTests`) run against the
   Cosmos DB Emulator and must skip cleanly when it is unavailable.
-- Use xUnit. Follow the naming pattern in existing test files.
+- Use NUnit. Follow the naming pattern in existing test files.
 
 ### Commit messages
 
