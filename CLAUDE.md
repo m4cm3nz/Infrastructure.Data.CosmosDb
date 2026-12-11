@@ -23,7 +23,7 @@ dotnet test Infrastructure.Data.CosmosDb.Tests                # unit tests
 dotnet test Infrastructure.Data.CosmosDb.IntegrationTests     # needs the Cosmos DB Emulator (docker-compose.yml)
 ```
 
-CI runs build and the unit tests only. `dotnet pack` runs package validation against the last published version.
+CI runs build, `eng/check-api-compat.sh` (public API against the published 8.0.0 package, permanent) and the unit tests only. `dotnet pack` runs package validation against the last published version.
 
 ## Public API and breaking changes
 

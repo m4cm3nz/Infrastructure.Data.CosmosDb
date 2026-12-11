@@ -18,13 +18,17 @@
 		<PackageProjectUrl>https://github.com/m4cm3nz/Infrastructure.Data.CosmosDb</PackageProjectUrl>
 		<PackageReadmeFile>README.md</PackageReadmeFile>
 		<RepositoryUrl>https://github.com/m4cm3nz/Infrastructure.Data.CosmosDb</RepositoryUrl>
-		<AssemblyVersion>10.2.1.0</AssemblyVersion>
-		<Version>10.2.1</Version>
-		<FileVersion>10.2.1.0</FileVersion>
+		<AssemblyVersion>10.2.2.0</AssemblyVersion>
+		<Version>10.2.2</Version>
+		<FileVersion>10.2.2.0</FileVersion>
 		<!-- Breaking-change guard: dotnet pack fails if the public API breaks against the last published 10.x version. -->
 		<EnablePackageValidation>true</EnablePackageValidation>
 		<PackageValidationBaselineVersion>10.2.1</PackageValidationBaselineVersion>
 	</PropertyGroup>
+
+	<ItemGroup>
+		<InternalsVisibleTo Include="Infrastructure.Data.CosmosDb.Tests" />
+	</ItemGroup>
 
 	<ItemGroup>
 		<PackageReference Include="Infrastructure.Data.Abstractions" Version="8.0.0" />

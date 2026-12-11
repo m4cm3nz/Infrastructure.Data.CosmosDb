@@ -165,6 +165,56 @@ namespace Infrastructure.Data.CosmosDb
             container = client.GetContainer(DatabaseId, CollectionId);
         }
 
+        /// <summary>
+        /// Restored from 8.0.0. Creates its own <see cref="CosmosClient"/> from <see cref="Settings"/>, and uses
+        /// <see cref="Settings.CollectionId"/> and <see cref="Settings.PartitionKey"/>.
+        /// </summary>
+        [Obsolete("Use Repository(CosmosClient, IOptions<Settings>) with a shared CosmosClient (see AddCosmosClient).")]
+        public Repository(IOptions<Settings> options) : this(
+            options,
+            options.Value.CollectionId,
+            options.Value.PartitionKey)
+        { }
+
+        /// <summary>
+        /// Restored from 8.0.0. Creates its own <see cref="CosmosClient"/> from <see cref="Settings"/>, uses
+        /// <see cref="Settings.CollectionId"/> and overrides the partition key path.
+        /// </summary>
+        [Obsolete("Use Repository(CosmosClient, IOptions<Settings>, string, string) with a shared CosmosClient (see AddCosmosClient).")]
+        public Repository(IOptions<Settings> options, string partitionKey) : this(
+            options,
+            options.Value.CollectionId,
+            partitionKey)
+        { }
+
+        /// <summary>
+        /// Restored from 8.0.0. Creates its own <see cref="CosmosClient"/> from <see cref="Settings"/> and
+        /// overrides both the collection id and the partition key path.
+        /// </summary>
+        [Obsolete("Use Repository(CosmosClient, IOptions<Settings>, string, string) with a shared CosmosClient (see AddCosmosClient).")]
+        public Repository(IOptions<Settings> options, string collectionId, string partitionKey)
+            : this(CreateClient(options), options, collectionId, partitionKey)
+        { }
+
+        private static CosmosClient CreateClient(IOptions<Settings> options)
+        {
+            var settings = options.Value;
+            return new CosmosClient(settings.Endpoint, settings.Key, CreateClientOptions(settings));
+        }
+
+        // The only reader of the obsolete Settings.TimeOut.
+        internal static CosmosClientOptions CreateClientOptions(Settings settings)
+        {
+            var clientOptions = new CosmosClientOptions { Serializer = new CosmosStjSerializer() };
+#pragma warning disable CS0618
+            var timeOut = settings.TimeOut;
+#pragma warning restore CS0618
+            if (double.TryParse(timeOut, NumberStyles.Float, CultureInfo.InvariantCulture, out var ms)
+                && ms > 0 && ms <= TimeSpan.MaxValue.TotalMilliseconds)
+                clientOptions.RequestTimeout = TimeSpan.FromMilliseconds(ms);
+            return clientOptions;
+        }
+
         private async Task InitializeAsync()
         {
             await CreateDatabaseIfNotExistsAsync().ConfigureAwait(false);
