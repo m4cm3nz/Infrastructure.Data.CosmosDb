@@ -10,7 +10,7 @@
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>
 		<AzureCosmosDisableNewtonsoftJsonCheck>true</AzureCosmosDisableNewtonsoftJsonCheck>
 		<PackageLicenseExpression>MIT</PackageLicenseExpression>
-		<PackageReleaseNotes>Container creation now reuses a pre-existing container regardless of its partition key path (no more ArgumentException on a mismatched path). Partition key path resolution falls back to PartitionKey.None when a path segment cannot be resolved against the entity, and matches [JsonPropertyName] before the C# property name.</PackageReleaseNotes>
+		<PackageReleaseNotes>Restores the 8.0.0 public API removed in 10.0.0, marked [Obsolete]: the Repository constructors that take IOptions&lt;Settings&gt; (they keep the 8.0.0 JSON format) and Settings.TimeOut. Adds a Newtonsoft.Json dependency. No change for 10.x clients. See the CHANGELOG.</PackageReleaseNotes>
 		<PackageTags>azure cosmosdb repository pattern data-access dotnet</PackageTags>
 		<RepositoryType>git</RepositoryType>
 		<NeutralLanguage>en</NeutralLanguage>
@@ -18,17 +18,22 @@
 		<PackageProjectUrl>https://github.com/m4cm3nz/Infrastructure.Data.CosmosDb</PackageProjectUrl>
 		<PackageReadmeFile>README.md</PackageReadmeFile>
 		<RepositoryUrl>https://github.com/m4cm3nz/Infrastructure.Data.CosmosDb</RepositoryUrl>
-		<AssemblyVersion>10.2.1.0</AssemblyVersion>
-		<Version>10.2.1</Version>
-		<FileVersion>10.2.1.0</FileVersion>
+		<AssemblyVersion>10.2.2.0</AssemblyVersion>
+		<Version>10.2.2</Version>
+		<FileVersion>10.2.2.0</FileVersion>
 		<!-- Breaking-change guard: dotnet pack fails if the public API breaks against the last published 10.x version. -->
 		<EnablePackageValidation>true</EnablePackageValidation>
 		<PackageValidationBaselineVersion>10.2.1</PackageValidationBaselineVersion>
 	</PropertyGroup>
 
 	<ItemGroup>
+		<InternalsVisibleTo Include="Infrastructure.Data.CosmosDb.Tests" />
+	</ItemGroup>
+
+	<ItemGroup>
 		<PackageReference Include="Infrastructure.Data.Abstractions" Version="8.0.0" />
 		<PackageReference Include="Microsoft.Azure.Cosmos" Version="3.61.0" />
+		<PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
 		<PackageReference Include="Microsoft.Extensions.Options" Version="10.0.8" />
 		<None Include="..\README.md" Pack="true" PackagePath="\" />
 		<None Include="..\CHANGELOG.md" Pack="true" PackagePath="\" />

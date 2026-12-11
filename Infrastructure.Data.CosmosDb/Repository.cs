@@ -36,6 +36,10 @@ namespace Infrastructure.Data.CosmosDb
         private readonly string partitionKey;
         private readonly PropertyInfo[] partitionKeyProperties;
 
+        // True for the restored 8.0.0 constructors: the client uses the default Newtonsoft serializer, so
+        // [JsonProperty] names count when the id and the partition key path are resolved.
+        private readonly bool newtonsoftNames;
+
         private readonly CosmosClient client;
         private readonly Container container;
 
@@ -84,7 +88,7 @@ namespace Infrastructure.Data.CosmosDb
         /// is empty <em>or</em> when a segment cannot be resolved — in the latter case operations fall back
         /// to <see cref="PartitionKey.None"/> (cross-partition) rather than failing.
         /// </summary>
-        private static PropertyInfo[] BuildPartitionKeyProperties(Type entityType, string path)
+        private static PropertyInfo[] BuildPartitionKeyProperties(Type entityType, string path, bool newtonsoftNames = false)
         {
             if (string.IsNullOrEmpty(path))
                 return null;
@@ -95,10 +99,13 @@ namespace Infrastructure.Data.CosmosDb
             for (int i = 0; i < segments.Length; i++)
             {
                 // The path uses JSON names, so [JsonPropertyName] takes precedence over the C# name.
+                var segment = segments[i];
                 var prop = currentType.GetProperties(BindingFlags.Public | BindingFlags.Instance)
                         .FirstOrDefault(p => string.Equals(
-                            p.GetCustomAttribute<System.Text.Json.Serialization.JsonPropertyNameAttribute>()?.Name,
-                            segments[i],
+                            newtonsoftNames
+                                ? p.GetCustomAttribute<Newtonsoft.Json.JsonPropertyAttribute>()?.PropertyName
+                                : p.GetCustomAttribute<System.Text.Json.Serialization.JsonPropertyNameAttribute>()?.Name,
+                            segment,
                             StringComparison.OrdinalIgnoreCase))
                     ?? currentType.GetProperty(segments[i],
                         BindingFlags.IgnoreCase | BindingFlags.Public | BindingFlags.Instance);
@@ -109,6 +116,13 @@ namespace Infrastructure.Data.CosmosDb
             }
             return props;
         }
+
+        private static readonly PropertyInfo NewtonsoftIdProperty =
+            Array.Find(
+                typeof(TEntity).GetProperties(),
+                p => p.GetCustomAttribute<Newtonsoft.Json.JsonPropertyAttribute>()?.PropertyName == "id");
+
+        private PropertyInfo ResolvedIdProperty => IdProperty ?? (newtonsoftNames ? NewtonsoftIdProperty : null);
 
         private static readonly PropertyInfo IdProperty =
             typeof(TEntity).GetProperty("Id") ??
@@ -155,14 +169,73 @@ namespace Infrastructure.Data.CosmosDb
         /// falls back to <see cref="PartitionKey.None"/> (cross-partition).
         /// </summary>
         public Repository(CosmosClient cosmosClient, IOptions<Settings> options, string collectionId, string partitionKey)
+            : this(cosmosClient, options, collectionId, partitionKey, false)
+        { }
+
+        private Repository(CosmosClient cosmosClient, IOptions<Settings> options, string collectionId, string partitionKey, bool newtonsoftNames)
         {
+            this.newtonsoftNames = newtonsoftNames;
             DatabaseId = options.Value.DatabaseId;
             CollectionId = collectionId;
             this.partitionKey = partitionKey;
-            partitionKeyProperties = BuildPartitionKeyProperties(typeof(TEntity), partitionKey);
+            partitionKeyProperties = BuildPartitionKeyProperties(typeof(TEntity), partitionKey, newtonsoftNames);
             client = cosmosClient;
             InitializeAsync().ConfigureAwait(false).GetAwaiter().GetResult();
             container = client.GetContainer(DatabaseId, CollectionId);
+        }
+
+        /// <summary>
+        /// Restored from 8.0.0. Creates its own <see cref="CosmosClient"/> from <see cref="Settings"/> with the SDK default
+        /// (Newtonsoft) serializer, the 8.0.0 JSON format: property names as written and <c>[JsonProperty]</c> honored, unlike the camelCase System.Text.Json of the other constructors, and uses
+        /// <see cref="Settings.CollectionId"/> and <see cref="Settings.PartitionKey"/>.
+        /// </summary>
+        [Obsolete("Use Repository(CosmosClient, IOptions<Settings>) with a shared CosmosClient (see AddCosmosClient).")]
+        public Repository(IOptions<Settings> options) : this(
+            options,
+            options.Value.CollectionId,
+            options.Value.PartitionKey)
+        { }
+
+        /// <summary>
+        /// Restored from 8.0.0. Creates its own <see cref="CosmosClient"/> from <see cref="Settings"/> with the SDK default
+        /// (Newtonsoft) serializer, the 8.0.0 JSON format: property names as written and <c>[JsonProperty]</c> honored, unlike the camelCase System.Text.Json of the other constructors, uses
+        /// <see cref="Settings.CollectionId"/> and overrides the partition key path.
+        /// </summary>
+        [Obsolete("Use Repository(CosmosClient, IOptions<Settings>, string, string) with a shared CosmosClient (see AddCosmosClient).")]
+        public Repository(IOptions<Settings> options, string partitionKey) : this(
+            options,
+            options.Value.CollectionId,
+            partitionKey)
+        { }
+
+        /// <summary>
+        /// Restored from 8.0.0. Creates its own <see cref="CosmosClient"/> from <see cref="Settings"/> with the SDK default
+        /// (Newtonsoft) serializer, the 8.0.0 JSON format: property names as written and <c>[JsonProperty]</c> honored, unlike the camelCase System.Text.Json of the other constructors and
+        /// overrides both the collection id and the partition key path.
+        /// </summary>
+        [Obsolete("Use Repository(CosmosClient, IOptions<Settings>, string, string) with a shared CosmosClient (see AddCosmosClient).")]
+        public Repository(IOptions<Settings> options, string collectionId, string partitionKey)
+            : this(CreateClient(options), options, collectionId, partitionKey, true)
+        { }
+
+        private static CosmosClient CreateClient(IOptions<Settings> options)
+        {
+            var settings = options.Value;
+            return new CosmosClient(settings.Endpoint, settings.Key, CreateClientOptions(settings));
+        }
+
+        // The only reader of the obsolete Settings.TimeOut.
+        internal static CosmosClientOptions CreateClientOptions(Settings settings)
+        {
+            // No Serializer set: the SDK default (Newtonsoft, property names as written) is the 8.0.0 JSON format.
+            var clientOptions = new CosmosClientOptions();
+#pragma warning disable CS0618
+            var timeOut = settings.TimeOut;
+#pragma warning restore CS0618
+            if (double.TryParse(timeOut, NumberStyles.Float, CultureInfo.InvariantCulture, out var ms)
+                && ms > 0 && ms <= TimeSpan.MaxValue.TotalMilliseconds)
+                clientOptions.RequestTimeout = TimeSpan.FromMilliseconds(ms);
+            return clientOptions;
         }
 
         private async Task InitializeAsync()
@@ -312,14 +385,14 @@ namespace Infrastructure.Data.CosmosDb
         /// </summary>
         protected virtual async Task<dynamic> CreateItemInternalAsync(TEntity item)
         {
-            if (IdProperty == null)
+            if (ResolvedIdProperty == null)
                 throw new InvalidOperationException($"Type {typeof(TEntity).Name} must expose an Id or id property.");
 
-            var id = IdProperty.GetValue(item)?.ToString();
+            var id = ResolvedIdProperty.GetValue(item)?.ToString();
             if (string.IsNullOrEmpty(id))
             {
                 id = Guid.NewGuid().ToString();
-                IdProperty.SetValue(item, id);
+                ResolvedIdProperty.SetValue(item, id);
             }
 
             await container.CreateItemAsync(item, ResolvePartitionKey(item)).ConfigureAwait(false);
@@ -371,9 +444,9 @@ namespace Infrastructure.Data.CosmosDb
         /// </exception>
         public virtual async Task DeleteBy(TEntity entity)
         {
-            if (IdProperty == null)
+            if (ResolvedIdProperty == null)
                 throw new InvalidOperationException($"Type {typeof(TEntity).Name} must expose an Id or id property.");
-            var id = IdProperty.GetValue(entity)?.ToString();
+            var id = ResolvedIdProperty.GetValue(entity)?.ToString();
             if (id == null)
                 throw new InvalidOperationException($"The Id property of {typeof(TEntity).Name} cannot be null.");
             await DeleteItemInternalAsync(entity, id);

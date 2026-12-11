@@ -29,6 +29,10 @@ jobs:
       - name: Build
         run: dotnet build -c Release --no-restore
 
+      # Permanent: keeps 8.0.0 clients safe while 10.x is supported. See the header of the script.
+      - name: Check public API compatibility with 8.0.0
+        run: eng/check-api-compat.sh
+
       # Unit tests only. The integration tests (Infrastructure.Data.CosmosDb.IntegrationTests)
       # need the Cosmos DB Emulator, so they do not run in CI.
       - name: Test

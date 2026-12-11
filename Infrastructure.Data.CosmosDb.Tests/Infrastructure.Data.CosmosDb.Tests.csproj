@@ -8,7 +8,9 @@
 
   <ItemGroup>
 	<PackageReference Include="coverlet.collector" Version="10.1.1" />
+	<PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.8" />
 	<PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+	<PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
 	<PackageReference Include="NUnit" Version="5.0.0" />
 	<PackageReference Include="NUnit.Analyzers" Version="4.15.0" />
 	<PackageReference Include="NUnit3TestAdapter" Version="6.4.0" />
