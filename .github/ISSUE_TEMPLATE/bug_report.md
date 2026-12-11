@@ -26,4 +26,3 @@ labels: bug
 
 - Package version:
 - .NET version:
-- Running against: Azure Cosmos DB / Cosmos DB Emulator

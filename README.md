@@ -1,14 +1,77 @@
 # Infrastructure.Data.CosmosDb
 
 [![CI](https://github.com/m4cm3nz/Infrastructure.Data.CosmosDb/actions/workflows/ci.yml/badge.svg)](https://github.com/m4cm3nz/Infrastructure.Data.CosmosDb/actions/workflows/ci.yml)
+[![NuGet](https://img.shields.io/nuget/v/Infrastructure.Data.CosmosDb)](https://www.nuget.org/packages/Infrastructure.Data.CosmosDb)
+[![NuGet downloads](https://img.shields.io/nuget/dt/Infrastructure.Data.CosmosDb)](https://www.nuget.org/packages/Infrastructure.Data.CosmosDb)
+[![License](https://img.shields.io/github/license/m4cm3nz/Infrastructure.Data.CosmosDb)](https://github.com/m4cm3nz/Infrastructure.Data.CosmosDb/blob/master/LICENSE)
 
-A .NET 10.0 generic repository base class for Azure Cosmos DB, built on the [Microsoft.Azure.Cosmos](https://www.nuget.org/packages/Microsoft.Azure.Cosmos) SDK v3.
+A generic repository base class for Azure Cosmos DB, built on the [Microsoft.Azure.Cosmos](https://www.nuget.org/packages/Microsoft.Azure.Cosmos) SDK v3.
+It implements `IRepository<TEntity>` from [Infrastructure.Data.Abstractions](https://www.nuget.org/packages/Infrastructure.Data.Abstractions) for .NET applications that use the repository pattern.
+Targets `net10.0`.
 
 ## Installation
 
 ```bash
 dotnet add package Infrastructure.Data.CosmosDb
 ```
+
+## Quick start
+
+`appsettings.json`:
+
+```json
+{
+  "CosmosDb": {
+    "Endpoint": "https://<your-account>.documents.azure.com:443/",
+    "Key": "<your-primary-key>",
+    "DatabaseId": "Shop",
+    "CollectionId": "Orders",
+    "PartitionKey": "/customerId"
+  }
+}
+```
+
+`Program.cs` (ASP.NET Core minimal API):
+
+```csharp
+using Infrastructure.Data.CosmosDb;
+using Microsoft.Azure.Cosmos;
+using Microsoft.Extensions.Options;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.Configure<Settings>(builder.Configuration.GetSection("CosmosDb"));
+builder.Services.AddCosmosClient();              // CosmosClient singleton, System.Text.Json, camelCase
+builder.Services.AddScoped<OrderRepository>();
+
+var app = builder.Build();
+
+app.MapPost("/orders", async (Order order, OrderRepository orders) =>
+{
+    string id = (await orders.Add(order)).ToString();   // a GUID is generated when Id is empty
+    return Results.Created($"/orders/{order.CustomerId}/{id}", order);
+});
+
+app.MapGet("/orders/{customerId}/{id}", async (string customerId, string id, OrderRepository orders) =>
+    await orders.GetByID(id, customerId) is Order order ? Results.Ok(order) : Results.NotFound());
+
+app.Run();
+
+public class Order
+{
+    public string Id { get; set; }
+    public string CustomerId { get; set; }
+    public decimal Total { get; set; }
+}
+
+public class OrderRepository : Repository<Order>
+{
+    public OrderRepository(CosmosClient client, IOptions<Settings> options)
+        : base(client, options) { }
+}
+```
+
+The repository creates the database and the container on first use if they do not exist.
 
 ## Configuration
 
@@ -173,6 +236,8 @@ All data access operations are delegated to `protected virtual` methods, making 
 | `DeleteBy(string id, string pk)` | `DeleteItemInternalAsync(string id, PartitionKey pk)` |
 | `DeleteBy(TEntity entity)` | `DeleteItemInternalAsync(TEntity entity, string id)` |
 
+Database and container creation are overridable too: `CreateDatabaseIfNotExistsAsync` and `CreateCollectionIfNotExistsAsync`.
+
 ```csharp
 public class CachedOrderRepository : Repository<Order>
 {
@@ -241,13 +306,58 @@ class TestOrderRepository : Repository<Order>
 }
 ```
 
-## Running integration tests
+To test partition key resolution without a connection, use the protected `Repository(string partitionKeyPath)` constructor instead.
 
-Integration tests connect to a real Cosmos DB Emulator and are skipped automatically if it is not available — they never block the build. The test fixture probes the gateway and, once the port is open, waits up to ~90 s for the emulator to finish starting before running, so you can launch the emulator and run the tests right away without guessing a warm-up delay.
+## Notes
+
+- The database and container are created automatically on first use if they do not exist.
+- Default container throughput is **1000 RU/s**. Override `CreateCollectionIfNotExistsAsync` to customize.
+- When no partition key is configured (empty `PartitionKey`), a new container is created with the path `/_partitionKey` and operations use `PartitionKey.None`. An existing container is reused as-is, whatever its partition key path.
+- `Add` generates a GUID id if the entity's id property is null or empty.
+- The partition key **value** for `Add`, `Update` and `DeleteBy(entity)` is resolved automatically from the entity via reflection on the configured `PartitionKey` path. Both slash notation (e.g. `/tenantId` or `/address/city`) and dot notation (e.g. `/address.city`) are supported. Property lookup is case-insensitive and also matches `[JsonPropertyName]` attributes. If the path cannot be resolved against the entity type (e.g. a pre-existing container whose path predates a model rename), operations fall back to `PartitionKey.None` (cross-partition). A null value at runtime for a resolvable path throws `InvalidOperationException` with a descriptive message.
+- For point reads and id-based deletes, the partition key value must be supplied explicitly via `GetByID(id, partitionKeyValue)`, `FindByID(id, partitionKeyValue)` and `DeleteBy(id, partitionKeyValue)`. The single-argument overloads (`GetByID(dynamic id)`, etc.) throw `InvalidOperationException` when the configured partition key path resolves against the entity type — they are only valid for containers without a partition key.
+- Partition key properties of type `bool`, `int`, `long`, `float`, `double` or `decimal` are mapped to the correct Cosmos DB native type — `bool` uses `PartitionKey(bool)`, numeric types use `PartitionKey(double)`. String properties always use `PartitionKey(string)`.
+- If you override `DeleteItemInternalAsync(string id)` or `DeleteItemInternalAsync(string id, PartitionKey partitionKey)` for custom deletion logic (audit, soft-delete, etc.), also override `DeleteItemInternalAsync(TEntity entity, string id)` — `DeleteBy(TEntity)` dispatches to the entity overload.
+- `Add` returns `dynamic` (interface contract) — call `.ToString()` to get the id as a string.
+- Entities must expose a string property that resolves to the Cosmos DB document `id` — either named `Id`, `id`, or decorated with `[JsonPropertyName("id")]`. If none is found, `Add` and `DeleteBy(entity)` throw `InvalidOperationException`.
+
+## Compatibility and versioning
+
+| Package version | Target framework | Status |
+|---|---|---|
+| 10.x | net10.0 | Supported |
+| 8.x | net8.0 | Not supported (.NET 8 support ended on 2026-11-10) |
+| 6.x | net6.0 | Not supported (.NET 6 support ended on 2024-11-12) |
+| 2.x | net5.0 | Not supported (unlisted on nuget.org) |
+| 1.x | netcoreapp3.1 | Not supported (unlisted on nuget.org) |
+
+Version 10.x depends on `Microsoft.Azure.Cosmos` 3.61.0 and `Infrastructure.Data.Abstractions` 8.0.0.
+
+The major version follows the .NET version (8.x → net8.0, 10.x → net10.0). Minor and patch versions follow
+Semantic Versioning: they never break the public API. Breaking changes only ship in a major version, are listed
+under "Breaking changes" in the [CHANGELOG](https://github.com/m4cm3nz/Infrastructure.Data.CosmosDb/blob/master/CHANGELOG.md), and come with migration notes. Members are marked
+`[Obsolete]` for at least one minor version before they are removed.
+
+## Migration
+
+- **From 8.x to 10.x:** see [10.0.0 in the CHANGELOG](https://github.com/m4cm3nz/Infrastructure.Data.CosmosDb/blob/master/CHANGELOG.md#1000---2026-06-11). The constructors that created a `CosmosClient` internally were removed: register a `CosmosClient` singleton with `AddCosmosClient()` or `AddCosmosClientWithNewtonsoft()` and inject it. The package moved from `Microsoft.Azure.DocumentDB.Core` to `Microsoft.Azure.Cosmos` v3, the target framework is `net10.0`, and `Settings.TimeOut` was removed.
+- **From 10.0.0 to 10.2.x:** see the "Breaking changes" of [10.2.0](https://github.com/m4cm3nz/Infrastructure.Data.CosmosDb/blob/master/CHANGELOG.md#1020---2026-06-15) and [10.1.0](https://github.com/m4cm3nz/Infrastructure.Data.CosmosDb/blob/master/CHANGELOG.md#1010---2026-06-12). With a configured partition key, use `GetByID(id, partitionKeyValue)`, `FindByID(id, partitionKeyValue)` and `DeleteBy(id, partitionKeyValue)`. `DeleteBy(TEntity)` calls `DeleteItemInternalAsync(TEntity entity, string id)`.
+
+## Building and testing
+
+```bash
+dotnet build
+dotnet test Infrastructure.Data.CosmosDb.Tests               # unit tests, no emulator needed
+dotnet test Infrastructure.Data.CosmosDb.IntegrationTests    # integration tests, need the Cosmos DB Emulator
+```
+
+The unit tests always run. CI runs only the unit tests.
+
+The integration tests connect to a Cosmos DB Emulator at `https://localhost:8081` and are skipped automatically if it is not available — they never block the build. The test fixture probes the gateway and, once the port is open, waits up to ~90 s for the emulator to finish starting before running, so you can launch the emulator and run the tests right away without guessing a warm-up delay. Run with a verbose logger (`-v normal`) to see the skip reason.
 
 ### Option 1 — Windows native emulator
 
-```bash
+```powershell
 winget install Microsoft.Azure.CosmosEmulator
 # start via Start Menu or (headless):
 & "C:\Program Files\Azure Cosmos DB Emulator\CosmosDB.Emulator.exe" /NoExplorer
@@ -257,32 +367,18 @@ The Windows installer imports the emulator's TLS certificate into the local trus
 
 ### Option 2 — Docker
 
+The repository's [`docker-compose.yml`](https://github.com/m4cm3nz/Infrastructure.Data.CosmosDb/blob/master/docker-compose.yml) starts the Linux emulator (`mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator`) on ports 8081 and 10250–10255:
+
 ```bash
 docker compose up -d
 ```
 
-> **Note:** the Linux emulator's self-signed certificate is **not** trusted by the host automatically. The test fixture does not bypass certificate validation, so until you import the emulator certificate into your machine's trust store, `ReadAccountAsync` fails and the integration tests are **skipped** (not run). Run with a verbose logger (`-v normal`) to see the skip reason.
+> **Note:** the Linux emulator's self-signed certificate is **not** trusted by the host automatically. The test fixture does not bypass certificate validation, so until you import the emulator certificate into your machine's trust store, `ReadAccountAsync` fails and the integration tests are **skipped** (not run).
 
-### Running the tests
+## Contributing
 
-```bash
-# unit tests (always available, no emulator needed)
-dotnet test Infrastructure.Data.CosmosDb.Tests
+Contributions are welcome. See [CONTRIBUTING.md](https://github.com/m4cm3nz/Infrastructure.Data.CosmosDb/blob/master/CONTRIBUTING.md).
 
-# integration tests (skipped if the emulator is not reachable)
-dotnet test Infrastructure.Data.CosmosDb.IntegrationTests
-```
+## License
 
----
-
-## Notes
-
-- The database and container are created automatically on first use if they do not exist.
-- Default container throughput is **1000 RU/s**. Override `CreateCollectionIfNotExistsAsync` to customize.
-- `Add` generates a GUID id if the entity's id property is null or empty.
-- The partition key **value** for `Add`, `Update` and `DeleteBy(entity)` is resolved automatically from the entity via reflection on the configured `PartitionKey` path. Both slash notation (e.g. `/tenantId` or `/address/city`) and dot notation (e.g. `/address.city`) are supported. Property lookup is case-insensitive and also matches `[JsonPropertyName]` attributes. If the path cannot be resolved against the entity type (e.g. a pre-existing container whose path predates a model rename), operations fall back to `PartitionKey.None` (cross-partition). A null value at runtime for a resolvable path throws `InvalidOperationException` with a descriptive message.
-- For point reads and id-based deletes, the partition key value must be supplied explicitly via `GetByID(id, partitionKeyValue)`, `FindByID(id, partitionKeyValue)` and `DeleteBy(id, partitionKeyValue)`. The single-argument overloads (`GetByID(dynamic id)`, etc.) throw `InvalidOperationException` when a partition key is configured — they are only valid for containers without a partition key.
-- Partition key properties of type `bool`, `int`, `long`, `float`, `double` or `decimal` are mapped to the correct Cosmos DB native type — `bool` uses `PartitionKey(bool)`, numeric types use `PartitionKey(double)`. String properties always use `PartitionKey(string)`.
-- If you override `DeleteItemInternalAsync(string id)` or `DeleteItemInternalAsync(string id, PartitionKey partitionKey)` for custom deletion logic (audit, soft-delete, etc.), also override `DeleteItemInternalAsync(TEntity entity, string id)` — `DeleteBy(TEntity)` dispatches to the entity overload.
-- `Add` returns `dynamic` (interface contract) — call `.ToString()` to get the id as a string.
-- Entities must expose a string property that resolves to the Cosmos DB document `id` — either named `Id`, `id`, or decorated with `[JsonPropertyName("id")]`. If none is found, `Add` and `DeleteBy(entity)` throw `InvalidOperationException`.
+MIT. See [LICENSE](https://github.com/m4cm3nz/Infrastructure.Data.CosmosDb/blob/master/LICENSE).

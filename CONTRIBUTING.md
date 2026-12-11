@@ -37,7 +37,7 @@ design can be discussed first.
 1. Fork the repository and create a branch from `master`.
 2. Make your changes following the conventions below.
 3. Run `dotnet build` and `dotnet test` — both must pass with zero warnings.
-4. Open a PR against `master` using the provided template.
+4. Open a PR against `master` using the provided template. Put the issue number in the title, for example `feat: add explicit partition key to GetById (#12)`.
 
 ---
 
@@ -64,6 +64,21 @@ chore: bump version to 10.2.1
 perf: cache partition key resolution via reflection
 ```
 
+### Breaking changes
+
+- Breaking changes to the public API or behavior ship only in a major version, with the `breaking-change` label.
+- Mark a member `[Obsolete]` for at least one minor version before you remove it.
+- List the change under "Breaking changes" in `CHANGELOG.md` and add migration notes.
+- Package validation (`EnablePackageValidation`) makes `dotnet pack` fail on an accidental break.
+
+### Changelog
+
+Add every user-visible change under `## [Unreleased]` in `CHANGELOG.md`, in the same pull request.
+
+### Workflows
+
+After any change to `uses:` in `.github/workflows`, regenerate `actions.lock` with `gh actions-lock` and run `gh actions-lock --verify`.
+
 ### Comments
 
 Write no comments unless the *why* is non-obvious — a hidden constraint, an SDK edge case,
@@ -73,6 +88,7 @@ or a workaround for a specific bug. Do not describe what the code does.
 
 ## Branch and release model
 
-- `master` is the stable branch. All PRs target `master`.
+- `master` is the stable branch. Do not commit to it directly: all changes go through PRs that target `master`.
+- Merge with a merge commit (no squash).
 - Versions follow [Semantic Versioning](https://semver.org). Breaking changes increment the major version.
-- A NuGet package is published automatically when a `v*.*.*` tag is pushed to `master`.
+- Pushing a `vX.Y.Z` tag publishes the package to NuGet through Trusted Publishing. The tag must equal the `<Version>` in the csproj. Only the maintainer tags releases.

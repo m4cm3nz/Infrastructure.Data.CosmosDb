@@ -1,13 +1,11 @@
 # Changelog
 
-All notable changes to this project will be documented in this file.
-
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
 ### Added
+- Repository `CLAUDE.md`: a guide for coding agents. Repository documentation only — no change to the published library.
 - CI workflow (`.github/workflows/ci.yml`) running build and tests on every push and pull request to `master`, plus a CI status badge in the README. Repository tooling only — no change to the published library.
 - Community health files: issue templates (bug report, feature request), pull request template, `CONTRIBUTING.md` and `CODE_OF_CONDUCT.md`. Repository documentation only — no change to the published library.
 - `LICENSE` file (MIT). The package already declared `PackageLicenseExpression` MIT; GitHub now detects the license too.
@@ -16,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Package validation (`EnablePackageValidation`) in the library project, with baseline version `10.2.1`. `dotnet pack` now fails on an accidental breaking change against 10.2.1 in a minor or patch release.
 
 ### Changed
+- README, CHANGELOG and `CONTRIBUTING.md` aligned with the shared documentation standard: README gains badges, Quick start, Compatibility and versioning, Migration, Contributing and License sections with absolute links. CHANGELOG headings follow Keep a Changelog 1.1.0 (section order only; entries unchanged). `CODE_OF_CONDUCT.md`, issue templates and pull request template are the shared copies. Repository documentation only — no change to the published library.
 - Integration test fixture (`CosmosEmulatorFixture`) now probes the emulator gateway port and, once it is open, polls `ReadAccountAsync` for up to ~90 s before declaring the emulator unavailable. This lets the suite be run immediately after starting the emulator (no manual warm-up wait), while still skipping fast when no emulator is listening. Test-infrastructure only — no change to the published library.
 - `.gitignore` now excludes `.claude/` (Claude Code local state).
 - CI and publish workflows aligned with the shared workflow standard: `actions/checkout@v7`, `actions/setup-dotnet@v6`, `dotnet-version: 10.0.x`. CI and publish run only the unit tests (`Infrastructure.Data.CosmosDb.Tests`); the integration tests need the Cosmos DB Emulator. `publish.yml` now fails when the tag is not `v` + the csproj `<Version>`. Repository tooling only — no change to the published library.
@@ -37,6 +36,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [10.2.0] - 2026-06-15
 
+### Breaking changes
+- `GetByID(dynamic id)`, `FindByID(dynamic id)` and `DeleteBy(dynamic id)` now throw `InvalidOperationException` for any container with a configured partition key (any non-empty `Settings.PartitionKey`). Switch to `GetByID(id, partitionKeyValue)`, `FindByID(id, partitionKeyValue)` and `DeleteBy(id, partitionKeyValue)`.
+- Subclasses that override `ReadItemInternalAsync(string id)` or `DeleteItemInternalAsync(string id)` for custom behavior (caching, audit) should also override the new `(string id, PartitionKey partitionKey)` overloads to apply that behavior to the new two-argument call paths.
+
 ### Added
 - `GetByID(string id, string partitionKeyValue)` — point-read with explicit partition key value. Use whenever the container has a configured partition key.
 - `FindByID(string id, string partitionKeyValue)` — existence check with explicit partition key value.
@@ -52,11 +55,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - `CreateItemInternalAsync` now returns the locally-held id string directly instead of re-reading it from the Cosmos response via reflection — eliminates one redundant `PropertyInfo.GetValue` call per `Add` operation.
 
-### Breaking changes
-- `GetByID(dynamic id)`, `FindByID(dynamic id)` and `DeleteBy(dynamic id)` now throw `InvalidOperationException` for any container with a configured partition key (any non-empty `Settings.PartitionKey`). Switch to `GetByID(id, partitionKeyValue)`, `FindByID(id, partitionKeyValue)` and `DeleteBy(id, partitionKeyValue)`.
-- Subclasses that override `ReadItemInternalAsync(string id)` or `DeleteItemInternalAsync(string id)` for custom behavior (caching, audit) should also override the new `(string id, PartitionKey partitionKey)` overloads to apply that behavior to the new two-argument call paths.
-
 ## [10.1.0] - 2026-06-12
+
+### Breaking changes
+- `DeleteBy(TEntity entity)` now dispatches to `DeleteItemInternalAsync(TEntity entity, string id)` instead of `DeleteItemInternalAsync(string id)`. Subclasses that override only the string-id overload for custom deletion logic will not have that override invoked when `DeleteBy(TEntity)` is called. Override the entity overload as well (or in addition) to restore the behavior.
 
 ### Added
 - Entity-based partition key resolution — `Add`, `Update` and `DeleteBy(TEntity)` now resolve the partition key value from the entity at runtime via reflection on the configured `Settings.PartitionKey` path. Both slash notation (e.g. `/tenantId`, `/address/city`) and dot notation (e.g. `/address.city`) are supported. Property lookup is case-insensitive. This enables per-environment partition key strategies via `appsettings.json` with no code changes (e.g. no partition key in dev, `/tenantId` in production).
@@ -73,9 +75,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Partition key value for `Add`, `Update` and `DeleteBy(TEntity)` was always the document id, causing `400 Bad Request` or silent cross-partition operations when `Settings.PartitionKey` pointed to a field other than `id`.
 - `ToString()` on the resolved partition key value now uses `CultureInfo.InvariantCulture`, preventing culture-sensitive serialization differences for non-string partition key types (e.g. `int`, `DateTime`).
 - Null partition key value at runtime now throws `InvalidOperationException` with a descriptive message instead of silently sending `PartitionKey.None` to Cosmos DB.
-
-### Breaking changes
-- `DeleteBy(TEntity entity)` now dispatches to `DeleteItemInternalAsync(TEntity entity, string id)` instead of `DeleteItemInternalAsync(string id)`. Subclasses that override only the string-id overload for custom deletion logic will not have that override invoked when `DeleteBy(TEntity)` is called. Override the entity overload as well (or in addition) to restore the behavior.
 
 ## [10.0.0] - 2026-06-11
 
