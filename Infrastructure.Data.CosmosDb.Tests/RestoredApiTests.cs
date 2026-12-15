@@ -23,39 +23,80 @@ namespace Infrastructure.Data.CosmosDb.Tests
             protected override Task CreateCollectionIfNotExistsAsync() => Task.CompletedTask;
         }
 
-        [TestCase("5000", 5000.0)]
-        [TestCase("2500.5", 2500.5)]
-        public void TimeOut_valid_number_becomes_RequestTimeout(string timeOut, double expectedMs)
+        [Test]
+        public void Client_options_keep_the_SDK_default_timeout_and_use_Gateway_mode()
         {
-            var options = Repository<FakeEntity>.CreateClientOptions(new Settings { TimeOut = timeOut });
+            // Settings.TimeOut is not an input: it had no effect on requests in 8.0.0.
+            var options = Repository<FakeEntity>.CreateClientOptions();
 
-            Assert.That(options.RequestTimeout, Is.EqualTo(TimeSpan.FromMilliseconds(expectedMs)));
-        }
-
-        [TestCase(null)]
-        [TestCase("")]
-        [TestCase("abc")]
-        [TestCase("0")]
-        [TestCase("-5")]
-        [TestCase("NaN")]
-        [TestCase("Infinity")]
-        [TestCase("1e300")]
-        public void TimeOut_invalid_value_keeps_the_SDK_default(string? timeOut)
-        {
-            var defaults = new CosmosClientOptions().RequestTimeout;
-
-            var options = Repository<FakeEntity>.CreateClientOptions(new Settings { TimeOut = timeOut! });
-
-            Assert.That(options.RequestTimeout, Is.EqualTo(defaults));
+            Assert.That(options.RequestTimeout, Is.EqualTo(new CosmosClientOptions().RequestTimeout));
+            Assert.That(options.ConnectionMode, Is.EqualTo(ConnectionMode.Gateway));
         }
 
         [Test]
         public void Restored_constructors_use_the_SDK_default_serializer_not_System_Text_Json()
         {
-            var options = Repository<FakeEntity>.CreateClientOptions(new Settings());
+            var options = Repository<FakeEntity>.CreateClientOptions();
 
             Assert.That(options.Serializer, Is.Null);
             Assert.That(options.SerializerOptions, Is.Null);
+        }
+
+        private static Settings NewSettings(string? timeOut = null, string? key = null) => new()
+        {
+            Endpoint = $"https://t-{Guid.NewGuid():N}.documents.azure.com:443/",
+            Key = key ?? Convert.ToBase64String(new byte[64]),
+            TimeOut = timeOut!
+        };
+
+        [Test]
+        public void Same_Endpoint_and_Key_share_one_client_across_Settings_objects()
+        {
+            var first = NewSettings("100");
+            var second = new Settings { Endpoint = first.Endpoint, Key = first.Key, TimeOut = "9000" };
+
+            Assert.That(Repository<FakeEntity>.GetOrCreateClient(second),
+                Is.SameAs(Repository<FakeEntity>.GetOrCreateClient(first)));
+        }
+
+        [Test]
+        public void A_different_Endpoint_or_Key_gets_a_different_client()
+        {
+            var settings = NewSettings();
+            var otherEndpoint = new Settings { Endpoint = NewSettings().Endpoint, Key = settings.Key };
+            var otherKey = new Settings
+            {
+                Endpoint = settings.Endpoint,
+                Key = Convert.ToBase64String(Enumerable.Repeat((byte)1, 64).ToArray())
+            };
+            var client = Repository<FakeEntity>.GetOrCreateClient(settings);
+
+            Assert.That(Repository<FakeEntity>.GetOrCreateClient(otherEndpoint), Is.Not.SameAs(client));
+            Assert.That(Repository<FakeEntity>.GetOrCreateClient(otherKey), Is.Not.SameAs(client));
+        }
+
+        [Test]
+        public void Concurrent_calls_with_the_same_settings_create_one_client()
+        {
+            var settings = NewSettings();
+
+            var clients = Enumerable.Range(0, 32).AsParallel().WithDegreeOfParallelism(16)
+                .Select(_ => Repository<FakeEntity>.GetOrCreateClient(settings))
+                .ToArray();
+
+            Assert.That(clients.Distinct().Count(), Is.EqualTo(1));
+        }
+
+        [Test]
+        public void A_failed_client_creation_is_not_cached()
+        {
+            var bad = new Settings { Endpoint = "not a uri " + Guid.NewGuid().ToString("N"), Key = "x" };
+
+            var first = Assert.Catch(() => Repository<FakeEntity>.GetOrCreateClient(bad));
+            var second = Assert.Catch(() => Repository<FakeEntity>.GetOrCreateClient(bad));
+
+            Assert.That(second, Is.Not.SameAs(first)); // created again, not the cached exception
+            Assert.That(second.GetType(), Is.EqualTo(first.GetType()));
         }
 
         [Test]
