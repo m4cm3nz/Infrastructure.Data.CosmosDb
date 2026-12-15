@@ -5,6 +5,8 @@ All notable changes to this project are documented in this file. The format is b
 ## [Unreleased]
 
 ### Changed
+- Minimum dependency versions raised: `Microsoft.Azure.Cosmos` 3.61.0 → 3.64.0, `Microsoft.Extensions.Options` 10.0.8 → 10.0.16 (still the 10.0.x line). `Newtonsoft.Json` stays an explicit dependency (13.0.4, already the latest 13.x). (#6)
+- Test and tooling packages updated (`NUnit.Analyzers` 4.15.0 → 4.16.0, `Microsoft.Extensions.DependencyInjection` 10.0.8 → 10.0.16 in the unit tests); the integration test teardown method is now `static`, as the new analyzer rule NUnit1039 requires. Repository tooling only — no change to the published library.
 - Package validation baseline version moved from `10.2.1` to `10.2.2` (the release that restored the 8.0.0 members). `dotnet pack` now fails on an accidental breaking change against 10.2.2. The permanent 8.0.0 API check (`eng/check-api-compat.sh`) is unchanged. Repository tooling only — no change to the published library.
 
 ## [10.2.2] - 2026-12-11
