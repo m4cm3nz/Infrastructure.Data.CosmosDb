@@ -4,6 +4,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Changed
+- Package validation baseline version moved from `10.2.2` to `10.3.0`. `dotnet pack` now fails on an accidental breaking change against 10.3.0. The permanent 8.0.0 API check (`eng/check-api-compat.sh`) is unchanged. Repository tooling only — no change to the published library (#38).
+
 ## [10.3.0] - 2026-12-16
 
 ### Added
