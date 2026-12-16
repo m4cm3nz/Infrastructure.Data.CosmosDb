@@ -34,6 +34,7 @@ dotnet add package Infrastructure.Data.CosmosDb
 `Program.cs` (ASP.NET Core minimal API):
 
 ```csharp
+using Infrastructure.Data.Abstractions;
 using Infrastructure.Data.CosmosDb;
 using Microsoft.Azure.Cosmos;
 using Microsoft.Extensions.Options;
@@ -48,7 +49,8 @@ var app = builder.Build();
 
 app.MapPost("/orders", async (Order order, OrderRepository orders) =>
 {
-    string id = (await orders.Add(order)).ToString();   // a GUID is generated when Id is empty
+    // Typed Add through IRepository<Order, string>. A GUID is generated when Id is empty.
+    string id = await ((IRepository<Order, string>)orders).Add(order);
     return Results.Created($"/orders/{order.CustomerId}/{id}", order);
 });
 
@@ -212,8 +214,8 @@ public class OrderService
     public Task<IEnumerable<Order>> GetByCustomer(string customerId)
         => _repository.GetAll(o => o.CustomerId == customerId);
 
-    public async Task<string> CreateOrder(Order order)
-        => (await _repository.Add(order))?.ToString();
+    public Task<string> CreateOrder(Order order)
+        => ((IRepository<Order, string>)_repository).Add(order);
 
     public Task UpdateOrder(Order order) => _repository.Update(order, order.Id);
 
@@ -228,13 +230,13 @@ All data access operations are delegated to `protected virtual` methods, making 
 
 | Public method | Protected override |
 |---|---|
-| `GetByID(dynamic id)` | `ReadItemInternalAsync(string id)` — only for containers without a partition key |
+| `GetByID(string id)` | `ReadItemInternalAsync(string id)` — only for containers without a partition key |
 | `GetByID(string id, string pk)` | `ReadItemInternalAsync(string id, PartitionKey pk)` |
 | `GetAll()` | `QueryAllItemsInternalAsync` |
 | `GetAll(predicate)` | `QueryItemsInternalAsync` |
 | `Add` | `CreateItemInternalAsync` |
 | `Update` | `ReplaceItemInternalAsync` |
-| `DeleteBy(dynamic id)` | `DeleteItemInternalAsync(string id)` — only for containers without a partition key |
+| `DeleteBy(string id)` | `DeleteItemInternalAsync(string id)` — only for containers without a partition key |
 | `DeleteBy(string id, string pk)` | `DeleteItemInternalAsync(string id, PartitionKey pk)` |
 | `DeleteBy(TEntity entity)` | `DeleteItemInternalAsync(TEntity entity, string id)` |
 
@@ -333,7 +335,7 @@ To test partition key resolution without a connection, use the protected `Reposi
 | 2.x | net5.0 | Not supported (unlisted on nuget.org) |
 | 1.x | netcoreapp3.1 | Not supported (unlisted on nuget.org) |
 
-Version 10.x depends on `Microsoft.Azure.Cosmos` 3.61.0 and `Infrastructure.Data.Abstractions` 8.0.0.
+Version 10.3.0 depends on `Microsoft.Azure.Cosmos` 3.64.0 and `Infrastructure.Data.Abstractions` 10.1.0.
 
 The major version follows the .NET version (8.x → net8.0, 10.x → net10.0). Minor and patch versions follow
 Semantic Versioning: they never break the public API. Breaking changes only ship in a major version, are listed
@@ -346,6 +348,65 @@ under "Breaking changes" in the [CHANGELOG](https://github.com/m4cm3nz/Infrastru
 - **From 10.0.0 to 10.2.x:** see the "Breaking changes" of [10.2.0](https://github.com/m4cm3nz/Infrastructure.Data.CosmosDb/blob/master/CHANGELOG.md#1020---2026-06-15) and [10.1.0](https://github.com/m4cm3nz/Infrastructure.Data.CosmosDb/blob/master/CHANGELOG.md#1010---2026-06-12). With a configured partition key, use `GetByID(id, partitionKeyValue)`, `FindByID(id, partitionKeyValue)` and `DeleteBy(id, partitionKeyValue)`. `DeleteBy(TEntity)` calls `DeleteItemInternalAsync(TEntity entity, string id)`.
 
 - **From 8.x clients that cannot change yet (10.2.2 and later):** the three constructors `Repository(IOptions<Settings>)`, `Repository(IOptions<Settings>, string partitionKey)` and `Repository(IOptions<Settings>, string collectionId, string partitionKey)`, and `Settings.TimeOut`, are back as `[Obsolete]`. They share one `CosmosClient` per `Endpoint` and `Key` for the application lifetime (since 10.3.0), connect in Gateway mode as 8.0.0 did, and create the database and the container on first use if they do not exist. `Settings.TimeOut` has no effect on requests, as in 8.0.0 (the SDK default timeout applies). Move to `Repository(CosmosClient, IOptions<Settings>)` or `Repository(CosmosClient, IOptions<Settings>, string collectionId, string partitionKey)` with a shared client from `AddCosmosClient()`, and set the timeout with `AddCosmosClient(options => options.RequestTimeout = ...)`. **JSON format:** the restored constructors keep the 8.0.0 format (Newtonsoft.Json, property names as written in C#, `[JsonProperty]` honored). The 10.x constructors and `AddCosmosClient()` use camelCase System.Text.Json and ignore Newtonsoft attributes. Data written by 8.0.0 needs the restored constructors (or a data migration) to stay readable and queryable after you move to a 10.x constructor. A CI check keeps the public API compatible with 8.0.0.
+
+## Migrating to the typed-key API
+
+10.3.0 adds the typed-key API (`IRepository<TEntity, string>`) and marks the `dynamic` API `[Obsolete]`.
+
+| Version | `dynamic` members |
+|---|---|
+| 10.3.0 and later 10.x | Still work. Code that uses them gets warning CS0618 (calls) or CS0672 (overrides). |
+| 11.0.0 | Removed. Code that uses them does not compile. |
+
+| `dynamic` member (obsolete) | Typed replacement |
+|---|---|
+| `Task<TEntity> GetByID(dynamic id)` | `Task<TEntity> GetByID(string id)` |
+| `Task<bool> FindByID(dynamic identity)` | `Task<bool> FindByID(string id)` |
+| `Task DeleteBy(dynamic id)` | `Task DeleteBy(string id)` |
+| `Task Update(TEntity item, dynamic id)` | `Task Update(TEntity item, string id)` |
+| `Task<dynamic> Add(TEntity item)` | `Task<string> Add(TEntity entity)` through `IRepository<TEntity, string>` (on the class itself in 11.0.0) |
+
+A call with a `string` argument binds to the typed member with no code change. The cases below need a change.
+
+**Keys that are not strings** (`Guid`, `int`): pass `.ToString()`.
+
+```csharp
+await repository.GetByID(orderId);            // Guid: binds to GetByID(dynamic), warning CS0618
+await repository.GetByID(orderId.ToString()); // typed member
+```
+
+**Subclasses that override a `dynamic` member** (warning CS0672): override the typed member instead.
+
+```csharp
+// Before
+public override Task<Order> GetByID(dynamic id) { /* ... */ }
+// After
+public override Task<Order> GetByID(string id) { /* ... */ }
+```
+
+In 10.x the typed members call the `dynamic` members, so an existing override keeps running until you move it. After
+the move, a call with a non-string key still goes to the `dynamic` member and skips your typed override: change those
+calls to `.ToString()` at the same time.
+
+**Code and DI registrations that use `IRepository<TEntity>`** (obsolete in `Infrastructure.Data.Abstractions` 10.x):
+use `IRepository<TEntity, string>`.
+
+```csharp
+// Before
+builder.Services.AddScoped<IRepository<Order>, OrderRepository>();
+// After
+builder.Services.AddScoped<IRepository<Order, string>, OrderRepository>();
+```
+
+The members with an explicit partition key value, such as `GetByID(id, partitionKeyValue)`, are on the repository
+class only. Inject the class when you need them.
+
+**Typed result of `Add` in 10.3.0**: call it through `IRepository<TEntity, string>`.
+
+```csharp
+IRepository<Order, string> typed = repository;
+string id = await typed.Add(order);
+```
 
 ## Building and testing
 

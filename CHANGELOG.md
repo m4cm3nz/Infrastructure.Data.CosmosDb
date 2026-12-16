@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [10.3.0] - 2026-12-16
+
 ### Added
 - The typed-key API. `Repository<TEntity>` now also implements `IRepository<TEntity, string>` from `Infrastructure.Data.Abstractions` 10.1.0, with new virtual members `GetByID(string id)`, `FindByID(string id)`, `DeleteBy(string id)` and `Update(TEntity item, string id)`. In 10.x they call the `dynamic` members, so a subclass that overrides a `dynamic` member keeps working. `Add` returns the id as `string` through an explicit implementation of `IAdd<TEntity, string>`: call it through `IRepository<TEntity, string>` (#7).
 
@@ -17,7 +19,7 @@ All notable changes to this project are documented in this file. The format is b
 - Test and tooling packages updated (`NUnit.Analyzers` 4.15.0 → 4.16.0, `Microsoft.Extensions.DependencyInjection` 10.0.8 → 10.0.16 in the unit and integration tests); the integration test teardown method is now `static`, as the new analyzer rule NUnit1039 requires. Repository tooling only — no change to the published library.
 
 ### Deprecated
-- The `dynamic` members `GetByID(dynamic)`, `FindByID(dynamic)`, `DeleteBy(dynamic)`, `Update(TEntity, dynamic)` and `Add(TEntity)` (returns `Task<dynamic>`) are `[Obsolete]`. They are removed in 11.0.0. A subclass that overrides one gets CS0672: override the typed member instead. A call with a non-string key, such as a `Guid`, still compiles and warns with CS0618: pass `key.ToString()` (#7).
+- The `dynamic` members `GetByID(dynamic)`, `FindByID(dynamic)`, `DeleteBy(dynamic)`, `Update(TEntity, dynamic)` and `Add(TEntity)` (returns `Task<dynamic>`) are `[Obsolete]`. They are removed in 11.0.0. A subclass that overrides one gets CS0672: override the typed member instead. A call with a non-string key, such as a `Guid`, still compiles and warns with CS0618: pass `key.ToString()`. See the [migration guide](https://github.com/m4cm3nz/Infrastructure.Data.CosmosDb#migrating-to-the-typed-key-api) (#7, #8).
 
 ### Fixed
 - The obsolete 8.0.0 constructors (`Repository(IOptions<Settings>, ...)`) no longer create a `CosmosClient` for each repository instance. They share one client per `Endpoint` and `Key` for the application lifetime. With a Scoped registration, 10.2.2 created a client on every request and never disposed it (#32).
