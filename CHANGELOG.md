@@ -4,8 +4,6 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
-## [10.2.3] - 2026-12-15
-
 ### Fixed
 - The obsolete 8.0.0 constructors (`Repository(IOptions<Settings>, ...)`) no longer create a `CosmosClient` for each repository instance. They share one client per `Endpoint` and `Key` for the application lifetime. With a Scoped registration, 10.2.2 created a client on every request and never disposed it (#32).
 - The obsolete 8.0.0 constructors connect in Gateway mode (HTTPS, port 443), as 8.0.0 did. 10.2.2 used the SDK default, Direct mode (TCP) (#32).
