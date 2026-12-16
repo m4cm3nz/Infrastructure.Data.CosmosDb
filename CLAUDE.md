@@ -5,8 +5,8 @@ Guide for coding agents working in this repository only.
 ## What this is
 
 `Infrastructure.Data.CosmosDb` is a NuGet package (`net10.0`): a generic repository base class for Azure Cosmos DB,
-built on `Microsoft.Azure.Cosmos` v3. `Repository<TEntity>` implements `IRepository<TEntity>` from
-`Infrastructure.Data.Abstractions`.
+built on `Microsoft.Azure.Cosmos` v3. `Repository<TEntity>` implements `IRepository<TEntity, string>` from
+`Infrastructure.Data.Abstractions` 10.x, and the obsolete `IRepository<TEntity>` until 11.0.0.
 
 ## Layout
 
