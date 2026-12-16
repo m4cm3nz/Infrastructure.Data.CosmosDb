@@ -177,5 +177,5 @@ public static class CosmosEmulator
 public class TeardownFixture
 {
     [OneTimeTearDown]
-    public Task TearDown() => CosmosEmulator.CleanUpAsync();
+    public static Task TearDown() => CosmosEmulator.CleanUpAsync();
 }
