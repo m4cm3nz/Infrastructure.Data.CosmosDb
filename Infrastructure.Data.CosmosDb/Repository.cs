@@ -3,11 +3,13 @@ using Microsoft.Azure.Cosmos;
 using Microsoft.Azure.Cosmos.Linq;
 using Microsoft.Extensions.Options;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Infrastructure.Data.CosmosDb
@@ -185,7 +187,7 @@ namespace Infrastructure.Data.CosmosDb
         }
 
         /// <summary>
-        /// Restored from 8.0.0. Creates its own <see cref="CosmosClient"/> from <see cref="Settings"/> with the SDK default
+        /// Restored from 8.0.0. Uses one <see cref="CosmosClient"/> shared per <see cref="Settings.Endpoint"/> and <see cref="Settings.Key"/> (Gateway mode, as in 8.0.0), built from <see cref="Settings"/> with the SDK default
         /// (Newtonsoft) serializer, the 8.0.0 JSON format: property names as written and <c>[JsonProperty]</c> honored, unlike the camelCase System.Text.Json of the other constructors, and uses
         /// <see cref="Settings.CollectionId"/> and <see cref="Settings.PartitionKey"/>.
         /// </summary>
@@ -197,7 +199,7 @@ namespace Infrastructure.Data.CosmosDb
         { }
 
         /// <summary>
-        /// Restored from 8.0.0. Creates its own <see cref="CosmosClient"/> from <see cref="Settings"/> with the SDK default
+        /// Restored from 8.0.0. Uses one <see cref="CosmosClient"/> shared per <see cref="Settings.Endpoint"/> and <see cref="Settings.Key"/> (Gateway mode, as in 8.0.0), built from <see cref="Settings"/> with the SDK default
         /// (Newtonsoft) serializer, the 8.0.0 JSON format: property names as written and <c>[JsonProperty]</c> honored, unlike the camelCase System.Text.Json of the other constructors, uses
         /// <see cref="Settings.CollectionId"/> and overrides the partition key path.
         /// </summary>
@@ -209,33 +211,41 @@ namespace Infrastructure.Data.CosmosDb
         { }
 
         /// <summary>
-        /// Restored from 8.0.0. Creates its own <see cref="CosmosClient"/> from <see cref="Settings"/> with the SDK default
+        /// Restored from 8.0.0. Uses one <see cref="CosmosClient"/> shared per <see cref="Settings.Endpoint"/> and <see cref="Settings.Key"/> (Gateway mode, as in 8.0.0), built from <see cref="Settings"/> with the SDK default
         /// (Newtonsoft) serializer, the 8.0.0 JSON format: property names as written and <c>[JsonProperty]</c> honored, unlike the camelCase System.Text.Json of the other constructors and
         /// overrides both the collection id and the partition key path.
         /// </summary>
         [Obsolete("Use Repository(CosmosClient, IOptions<Settings>, string, string) with a shared CosmosClient (see AddCosmosClient).")]
         public Repository(IOptions<Settings> options, string collectionId, string partitionKey)
-            : this(CreateClient(options), options, collectionId, partitionKey, true)
+            : this(GetOrCreateClient(options.Value), options, collectionId, partitionKey, true)
         { }
 
-        private static CosmosClient CreateClient(IOptions<Settings> options)
+        private static readonly ConcurrentDictionary<(string Endpoint, string Key), Lazy<CosmosClient>> sharedClients = new();
+
+        // One client per account for the application lifetime. Never disposed, as the SDK guidance asks.
+        internal static CosmosClient GetOrCreateClient(Settings settings)
         {
-            var settings = options.Value;
-            return new CosmosClient(settings.Endpoint, settings.Key, CreateClientOptions(settings));
+            var key = (settings.Endpoint, settings.Key);
+            var entry = sharedClients.GetOrAdd(key, k => new Lazy<CosmosClient>(
+                () => new CosmosClient(k.Endpoint, k.Key, CreateClientOptions()),
+                LazyThreadSafetyMode.ExecutionAndPublication));
+            try
+            {
+                return entry.Value;
+            }
+            catch
+            {
+                // Do not cache a failure: remove this exact entry, then rethrow the original exception.
+                sharedClients.TryRemove(new KeyValuePair<(string Endpoint, string Key), Lazy<CosmosClient>>(key, entry));
+                throw;
+            }
         }
 
-        // The only reader of the obsolete Settings.TimeOut.
-        internal static CosmosClientOptions CreateClientOptions(Settings settings)
+        internal static CosmosClientOptions CreateClientOptions()
         {
-            // No Serializer set: the SDK default (Newtonsoft, property names as written) is the 8.0.0 JSON format.
-            var clientOptions = new CosmosClientOptions();
-#pragma warning disable CS0618
-            var timeOut = settings.TimeOut;
-#pragma warning restore CS0618
-            if (double.TryParse(timeOut, NumberStyles.Float, CultureInfo.InvariantCulture, out var ms)
-                && ms > 0 && ms <= TimeSpan.MaxValue.TotalMilliseconds)
-                clientOptions.RequestTimeout = TimeSpan.FromMilliseconds(ms);
-            return clientOptions;
+            // 8.0.0 connected in Gateway mode (HTTPS). No Serializer set: the SDK default (Newtonsoft, property
+            // names as written) is the 8.0.0 JSON format.
+            return new CosmosClientOptions { ConnectionMode = ConnectionMode.Gateway };
         }
 
         private async Task InitializeAsync()
