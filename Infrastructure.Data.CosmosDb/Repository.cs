@@ -9,6 +9,7 @@ using System.Globalization;
 using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -17,8 +18,8 @@ namespace Infrastructure.Data.CosmosDb
     /// <summary>
     /// Abstract base repository for Azure Cosmos DB, implementing <see cref="IRepository{TEntity, TKey}"/> with <c>string</c> keys
     /// and, for compatibility, the obsolete <see cref="IRepository{TEntity}"/>.
-    /// Requires an injected <see cref="CosmosClient"/> singleton. Handles database and container
-    /// creation on startup, and delegates all data access to overridable protected methods
+    /// Requires an injected <see cref="CosmosClient"/> singleton. Creates the database and the container
+    /// on first use (see <see cref="EnsureInitializedAsync"/>), and delegates all data access to overridable protected methods
     /// for easy customization and unit testing.
     /// </summary>
     /// <typeparam name="TEntity">
@@ -185,7 +186,6 @@ namespace Infrastructure.Data.CosmosDb
             this.partitionKey = partitionKey;
             partitionKeyProperties = BuildPartitionKeyProperties(typeof(TEntity), partitionKey, newtonsoftNames);
             client = cosmosClient;
-            InitializeAsync().ConfigureAwait(false).GetAwaiter().GetResult();
             container = client.GetContainer(DatabaseId, CollectionId);
         }
 
@@ -251,6 +251,38 @@ namespace Infrastructure.Data.CosmosDb
             return new CosmosClientOptions { ConnectionMode = ConnectionMode.Gateway };
         }
 
+        private static readonly ConditionalWeakTable<CosmosClient, ConcurrentDictionary<(string Database, string Collection), Lazy<Task>>> initializations = new();
+
+        /// <summary>
+        /// Creates the database and the container on first use, once per <see cref="CosmosClient"/>, database id and
+        /// container id for the application lifetime, by calling <see cref="CreateDatabaseIfNotExistsAsync"/> and
+        /// <see cref="CreateCollectionIfNotExistsAsync"/>. Concurrent first calls run the creation once. A failed or canceled
+        /// creation is not cached: the next call tries again, and the caller gets the original exception.
+        /// When two repository types share a container, only the overrides of the first one that runs are called.
+        /// The base implementations of the <c>*InternalAsync</c> methods call this method. A subclass that overrides
+        /// one of them without calling the base method must call this method before it uses the container.
+        /// It completes at once for repositories built with the protected test constructors (no client).
+        /// </summary>
+        protected Task EnsureInitializedAsync()
+            => client == null ? Task.CompletedTask : EnsureInitializedCoreAsync();
+
+        private async Task EnsureInitializedCoreAsync()
+        {
+            var entries = initializations.GetValue(client, _ => new ConcurrentDictionary<(string, string), Lazy<Task>>());
+            var key = (DatabaseId, CollectionId);
+            var entry = entries.GetOrAdd(key, _ => new Lazy<Task>(InitializeAsync, LazyThreadSafetyMode.ExecutionAndPublication));
+            try
+            {
+                await entry.Value.ConfigureAwait(false);
+            }
+            catch
+            {
+                // Do not cache a failure: remove this exact entry, then rethrow the original exception.
+                entries.TryRemove(new KeyValuePair<(string, string), Lazy<Task>>(key, entry));
+                throw;
+            }
+        }
+
         private async Task InitializeAsync()
         {
             await CreateDatabaseIfNotExistsAsync().ConfigureAwait(false);
@@ -305,12 +337,12 @@ namespace Infrastructure.Data.CosmosDb
         /// Only valid for containers without a configured partition key (<c>PartitionKey.None</c>).
         /// For any container with a partition key, use <see cref="GetByID(string, string)"/> instead.
         /// </summary>
-        /// <exception cref="ArgumentNullException"><paramref name="id"/> is <c>null</c>.</exception>
-        public virtual async Task<TEntity> GetByID(string id)
-        {
-            ArgumentNullException.ThrowIfNull(id);
-            return await ReadItemInternalAsync(id);
-        }
+        // 10.x: calls the obsolete dynamic member, so a subclass that overrides it keeps working when a caller
+        // passes a string. 11.0.0 (#9) removes the dynamic member and moves the body here.
+        public virtual Task<TEntity> GetByID(string id)
+#pragma warning disable CS0618
+            => GetByID((object)id);
+#pragma warning restore CS0618
 
         /// <summary>
         /// Returns the entity identified by <paramref name="id"/> and <paramref name="partitionKeyValue"/>,
@@ -333,6 +365,7 @@ namespace Infrastructure.Data.CosmosDb
         /// </summary>
         protected virtual async Task<TEntity> ReadItemInternalAsync(string id, PartitionKey partitionKey)
         {
+            await EnsureInitializedAsync().ConfigureAwait(false);
             try
             {
                 var response = await container.ReadItemAsync<TEntity>(id, partitionKey);
@@ -360,6 +393,7 @@ namespace Infrastructure.Data.CosmosDb
         /// </summary>
         protected virtual async Task<IEnumerable<TEntity>> QueryAllItemsInternalAsync()
         {
+            await EnsureInitializedAsync().ConfigureAwait(false);
             var iterator = container.GetItemLinqQueryable<TEntity>().ToFeedIterator();
             var results = new List<TEntity>();
             while (iterator.HasMoreResults)
@@ -383,6 +417,7 @@ namespace Infrastructure.Data.CosmosDb
         /// </summary>
         protected virtual async Task<IEnumerable<TEntity>> QueryItemsInternalAsync(Expression<Func<TEntity, bool>> predicate)
         {
+            await EnsureInitializedAsync().ConfigureAwait(false);
             var queryable = container.GetItemLinqQueryable<TEntity>().Where(predicate);
             var iterator = queryable.ToFeedIterator();
             var results = new List<TEntity>();
@@ -411,10 +446,14 @@ namespace Infrastructure.Data.CosmosDb
         /// Inserts the entity and returns the generated id. Typed-key counterpart of <see cref="Add(TEntity)"/>:
         /// call it through <see cref="IRepository{TEntity, TKey}"/>.
         /// </summary>
+        // 10.x: calls the obsolete dynamic member, so a subclass that overrides it keeps working when a caller
+        // passes a string. 11.0.0 (#9) removes the dynamic member and moves the body here.
         async Task<string> IAdd<TEntity, string>.Add(TEntity entity)
         {
-            string id = await CreateItemInternalAsync(entity);
-            return id;
+#pragma warning disable CS0618
+            object id = await Add(entity);
+#pragma warning restore CS0618
+            return id?.ToString();
         }
 
         /// <summary>
@@ -432,6 +471,7 @@ namespace Infrastructure.Data.CosmosDb
                 ResolvedIdProperty.SetValue(item, id);
             }
 
+            await EnsureInitializedAsync().ConfigureAwait(false);
             await container.CreateItemAsync(item, ResolvePartitionKey(item)).ConfigureAwait(false);
             return id;
         }
@@ -448,18 +488,19 @@ namespace Infrastructure.Data.CosmosDb
         /// <summary>
         /// Replaces the entity with the given id.
         /// </summary>
-        /// <exception cref="ArgumentNullException"><paramref name="id"/> is <c>null</c>.</exception>
-        public virtual async Task Update(TEntity item, string id)
-        {
-            ArgumentNullException.ThrowIfNull(id);
-            await ReplaceItemInternalAsync(item, id);
-        }
+        // 10.x: calls the obsolete dynamic member, so a subclass that overrides it keeps working when a caller
+        // passes a string. 11.0.0 (#9) removes the dynamic member and moves the body here.
+        public virtual Task Update(TEntity item, string id)
+#pragma warning disable CS0618
+            => Update(item, (object)id);
+#pragma warning restore CS0618
 
         /// <summary>
         /// Core replace operation. Override to customize update behavior.
         /// </summary>
         protected virtual async Task ReplaceItemInternalAsync(TEntity item, string id)
         {
+            await EnsureInitializedAsync().ConfigureAwait(false);
             await container.ReplaceItemAsync(item, id, ResolvePartitionKey(item)).ConfigureAwait(false);
         }
 
@@ -479,12 +520,12 @@ namespace Infrastructure.Data.CosmosDb
         /// Only valid for containers without a configured partition key (<c>PartitionKey.None</c>).
         /// For any container with a partition key, use <see cref="DeleteBy(string, string)"/> instead.
         /// </summary>
-        /// <exception cref="ArgumentNullException"><paramref name="id"/> is <c>null</c>.</exception>
-        public virtual async Task DeleteBy(string id)
-        {
-            ArgumentNullException.ThrowIfNull(id);
-            await DeleteItemInternalAsync(id);
-        }
+        // 10.x: calls the obsolete dynamic member, so a subclass that overrides it keeps working when a caller
+        // passes a string. 11.0.0 (#9) removes the dynamic member and moves the body here.
+        public virtual Task DeleteBy(string id)
+#pragma warning disable CS0618
+            => DeleteBy((object)id);
+#pragma warning restore CS0618
 
         /// <summary>
         /// Deletes the entity identified by <paramref name="id"/> and <paramref name="partitionKeyValue"/>.
@@ -527,6 +568,7 @@ namespace Infrastructure.Data.CosmosDb
         /// </summary>
         protected virtual async Task DeleteItemInternalAsync(string id, PartitionKey partitionKey)
         {
+            await EnsureInitializedAsync().ConfigureAwait(false);
             await container.DeleteItemAsync<TEntity>(id, partitionKey).ConfigureAwait(false);
         }
 
@@ -538,6 +580,7 @@ namespace Infrastructure.Data.CosmosDb
         /// </summary>
         protected virtual async Task DeleteItemInternalAsync(TEntity entity, string id)
         {
+            await EnsureInitializedAsync().ConfigureAwait(false);
             await container.DeleteItemAsync<TEntity>(id, ResolvePartitionKey(entity)).ConfigureAwait(false);
         }
 
@@ -560,11 +603,12 @@ namespace Infrastructure.Data.CosmosDb
         /// Only valid for containers without a configured partition key (<c>PartitionKey.None</c>).
         /// For any container with a partition key, use <see cref="FindByID(string, string)"/> instead.
         /// </summary>
-        /// <exception cref="ArgumentNullException"><paramref name="id"/> is <c>null</c>.</exception>
-        public virtual async Task<bool> FindByID(string id)
-        {
-            return (await GetByID(id)) != null;
-        }
+        // 10.x: calls the obsolete dynamic member, so a subclass that overrides it keeps working when a caller
+        // passes a string. 11.0.0 (#9) removes the dynamic member and moves the body here.
+        public virtual Task<bool> FindByID(string id)
+#pragma warning disable CS0618
+            => FindByID((object)id);
+#pragma warning restore CS0618
 
         /// <summary>
         /// Returns <c>true</c> if an entity with the given <paramref name="id"/> and

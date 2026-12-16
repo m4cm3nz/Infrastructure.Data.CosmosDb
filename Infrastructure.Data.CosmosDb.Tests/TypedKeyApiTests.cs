@@ -97,7 +97,28 @@ namespace Infrastructure.Data.CosmosDb.Tests
             Assert.That(repo.Calls, Does.Contain("FindByID(string)"));
             Assert.That(repo.Calls, Does.Contain("Update(string)"));
             Assert.That(repo.Calls, Does.Contain("DeleteBy(string)"));
-            Assert.That(repo.Calls, Has.None.Contain("(dynamic)"));
+        }
+
+        [Test]
+        public async Task StringArgument_StillRunsTheOverridesOfTheDynamicMembers()
+        {
+            // In 10.x the typed members call the dynamic members, so a subclass written for 10.2 keeps working.
+            var repo = new RecordingRepository();
+            var entity = new FakeEntity { Id = "abc", Name = "n" };
+            repo.Store["abc"] = entity;
+
+            await repo.GetByID("abc");
+            await repo.FindByID("abc");
+            await repo.Update(entity, "abc");
+            await repo.DeleteBy("abc");
+
+            Assert.That(repo.Calls, Is.EqualTo(new[]
+            {
+                "GetByID(string)", "GetByID(dynamic)", "ReadItemInternalAsync:abc",
+                "FindByID(string)", "FindByID(dynamic)", "GetByID(dynamic)", "ReadItemInternalAsync:abc",
+                "Update(string)", "Update(dynamic)", "ReplaceItemInternalAsync:abc",
+                "DeleteBy(string)", "DeleteBy(dynamic)", "DeleteItemInternalAsync:abc",
+            }));
         }
 
         [Test]
@@ -127,16 +148,6 @@ namespace Infrastructure.Data.CosmosDb.Tests
             Assert.That(repo.Calls, Does.Contain("ReadItemInternalAsync:abc"));
             Assert.That(repo.Calls, Does.Contain("ReplaceItemInternalAsync:abc"));
             Assert.That(repo.Calls, Does.Contain("DeleteItemInternalAsync:abc"));
-        }
-
-        [Test]
-        public async Task TypedMembers_RejectANullId()
-        {
-            var repo = new RecordingRepository();
-            await Assert.ThrowsAsync<ArgumentNullException>(() => repo.GetByID((string)null!));
-            await Assert.ThrowsAsync<ArgumentNullException>(() => repo.FindByID((string)null!));
-            await Assert.ThrowsAsync<ArgumentNullException>(() => repo.DeleteBy((string)null!));
-            await Assert.ThrowsAsync<ArgumentNullException>(() => repo.Update(new FakeEntity(), (string)null!));
         }
 
         [Test]
@@ -207,6 +218,23 @@ namespace Infrastructure.Data.CosmosDb.Tests
             var dynamicId = await dynamicRepo.Add(new FakeEntity { Id = "x" });
             Assert.That(typedId, Is.EqualTo("x"));
             Assert.That((string)dynamicId, Is.EqualTo(typedId));
+        }
+
+        [Test]
+        public async Task TypedAndDynamic_ThrowTheSameExceptionForANullId()
+        {
+            var repo = new RecordingRepository();
+
+            Assert.That(await ErrorType(() => repo.GetByID((string)null!)), Is.Not.Null.And.EqualTo(await ErrorType(() => repo.GetByID((object)null!))));
+            Assert.That(await ErrorType(() => repo.FindByID((string)null!)), Is.Not.Null.And.EqualTo(await ErrorType(() => repo.FindByID((object)null!))));
+            Assert.That(await ErrorType(() => repo.DeleteBy((string)null!)), Is.Not.Null.And.EqualTo(await ErrorType(() => repo.DeleteBy((object)null!))));
+            Assert.That(await ErrorType(() => repo.Update(new FakeEntity(), (string)null!)), Is.Not.Null.And.EqualTo(await ErrorType(() => repo.Update(new FakeEntity(), (object)null!))));
+        }
+
+        private static async Task<Type?> ErrorType(Func<Task> call)
+        {
+            try { await call(); return null; }
+            catch (Exception e) { return e.GetType(); }
         }
 
         [Test]
