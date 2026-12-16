@@ -25,8 +25,8 @@ namespace Infrastructure.Data.CosmosDb
         public string PartitionKey { get; set; }
 
         /// <summary>
-        /// Restored from 8.0.0. The request timeout in milliseconds. Only the obsolete constructors that create
-        /// their own <see cref="Microsoft.Azure.Cosmos.CosmosClient"/> read it; an invalid or empty value keeps the SDK default.
+        /// Restored from 8.0.0. Has no effect on requests, as in 8.0.0 (which set it after the client was built):
+        /// the SDK default request timeout applies. Configure <c>CosmosClientOptions.RequestTimeout</c> through AddCosmosClient instead.
         /// </summary>
         [System.Obsolete("Configure CosmosClientOptions.RequestTimeout through AddCosmosClient(options => ...) instead.")]
         public string TimeOut { get; set; }

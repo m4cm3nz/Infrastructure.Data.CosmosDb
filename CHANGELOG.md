@@ -4,7 +4,13 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Fixed
+- The obsolete 8.0.0 constructors (`Repository(IOptions<Settings>, ...)`) no longer create a `CosmosClient` for each repository instance. They share one client per `Endpoint` and `Key` for the application lifetime. With a Scoped registration, 10.2.2 created a client on every request and never disposed it (#32).
+- The obsolete 8.0.0 constructors connect in Gateway mode (HTTPS, port 443), as 8.0.0 did. 10.2.2 used the SDK default, Direct mode (TCP) (#32).
+- `Settings.TimeOut` no longer sets the request timeout; the SDK default applies. In 8.0.0 it had no effect on requests: it was set after the client was built (#32).
+
 ### Changed
+- `PackageRequireLicenseAcceptance` is `false`. The MIT license does not need acceptance at install (#27).
 - Package validation baseline version moved from `10.2.1` to `10.2.2` (the release that restored the 8.0.0 members). `dotnet pack` now fails on an accidental breaking change against 10.2.2. The permanent 8.0.0 API check (`eng/check-api-compat.sh`) is unchanged. Repository tooling only — no change to the published library.
 
 ## [10.2.2] - 2026-12-11
