@@ -118,13 +118,13 @@ public static class CosmosEmulator
     }
 
     // Create the containers once (3 in total; the dev emulator has 3 partitions, see ./dev cosmos), before the tests run in parallel, so no two tests race to create the same one.
-    private static Task EnsureContainersAsync(CosmosClient client) =>
-        Task.Run(() =>
-        {
-            _ = new OrderRepository(client, CreateOptions("Orders", "/id"));
-            _ = new PackageRepository(client, CreateOptions("Packages", ""));
-            _ = new TenantRepository(client, CreateOptions("Tenants", "/tenantId"));
-        });
+    private static async Task EnsureContainersAsync(CosmosClient client)
+    {
+        // The containers are created on first use, so run one read on each.
+        await new OrderRepository(client, CreateOptions("Orders", "/id")).GetAll();
+        await new PackageRepository(client, CreateOptions("Packages", "")).GetAll();
+        await new TenantRepository(client, CreateOptions("Tenants", "/tenantId")).GetAll();
+    }
 
     private static async Task<bool> IsGatewayListeningAsync()
     {

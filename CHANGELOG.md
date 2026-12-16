@@ -10,6 +10,8 @@ All notable changes to this project are documented in this file. The format is b
 - `Settings.TimeOut` no longer sets the request timeout; the SDK default applies. In 8.0.0 it had no effect on requests: it was set after the client was built (#32).
 
 ### Changed
+- The repository constructors no longer create the database and the container. They are created on the first operation, once per `CosmosClient`, database id and container id for the application lifetime. Concurrent first calls create them once, and a failed attempt is not cached: the next call tries again. A connection error now surfaces on the first operation, not in the constructor (so not at DI resolution), and a Scoped or Transient repository no longer makes network calls when it is created. The constructor was sync-over-async and ran on every instance (#10).
+- New protected, non-virtual `EnsureInitializedAsync()`. The base `*InternalAsync` methods call it. A subclass that overrides one of them without calling the base method must call it before it uses the container. The virtual `CreateDatabaseIfNotExistsAsync` and `CreateCollectionIfNotExistsAsync` are still called, now lazily: when two repository types share a container, only the overrides of the first one that runs are called (#10).
 - `PackageRequireLicenseAcceptance` is `false`. The MIT license does not need acceptance at install (#27).
 - Package validation baseline version moved from `10.2.1` to `10.2.2` (the release that restored the 8.0.0 members). `dotnet pack` now fails on an accidental breaking change against 10.2.2. The permanent 8.0.0 API check (`eng/check-api-compat.sh`) is unchanged. Repository tooling only — no change to the published library.
 

@@ -9,6 +9,7 @@ using System.Globalization;
 using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -16,8 +17,8 @@ namespace Infrastructure.Data.CosmosDb
 {
     /// <summary>
     /// Abstract base repository for Azure Cosmos DB, implementing <see cref="IRepository{TEntity}"/>.
-    /// Requires an injected <see cref="CosmosClient"/> singleton. Handles database and container
-    /// creation on startup, and delegates all data access to overridable protected methods
+    /// Requires an injected <see cref="CosmosClient"/> singleton. Creates the database and the container
+    /// on first use (see <see cref="EnsureInitializedAsync"/>), and delegates all data access to overridable protected methods
     /// for easy customization and unit testing.
     /// </summary>
     /// <typeparam name="TEntity">
@@ -182,7 +183,6 @@ namespace Infrastructure.Data.CosmosDb
             this.partitionKey = partitionKey;
             partitionKeyProperties = BuildPartitionKeyProperties(typeof(TEntity), partitionKey, newtonsoftNames);
             client = cosmosClient;
-            InitializeAsync().ConfigureAwait(false).GetAwaiter().GetResult();
             container = client.GetContainer(DatabaseId, CollectionId);
         }
 
@@ -246,6 +246,38 @@ namespace Infrastructure.Data.CosmosDb
             // 8.0.0 connected in Gateway mode (HTTPS). No Serializer set: the SDK default (Newtonsoft, property
             // names as written) is the 8.0.0 JSON format.
             return new CosmosClientOptions { ConnectionMode = ConnectionMode.Gateway };
+        }
+
+        private static readonly ConditionalWeakTable<CosmosClient, ConcurrentDictionary<(string Database, string Collection), Lazy<Task>>> initializations = new();
+
+        /// <summary>
+        /// Creates the database and the container on first use, once per <see cref="CosmosClient"/>, database id and
+        /// container id for the application lifetime, by calling <see cref="CreateDatabaseIfNotExistsAsync"/> and
+        /// <see cref="CreateCollectionIfNotExistsAsync"/>. Concurrent first calls run the creation once. A failed or canceled
+        /// creation is not cached: the next call tries again, and the caller gets the original exception.
+        /// When two repository types share a container, only the overrides of the first one that runs are called.
+        /// The base implementations of the <c>*InternalAsync</c> methods call this method. A subclass that overrides
+        /// one of them without calling the base method must call this method before it uses the container.
+        /// It completes at once for repositories built with the protected test constructors (no client).
+        /// </summary>
+        protected Task EnsureInitializedAsync()
+            => client == null ? Task.CompletedTask : EnsureInitializedCoreAsync();
+
+        private async Task EnsureInitializedCoreAsync()
+        {
+            var entries = initializations.GetValue(client, _ => new ConcurrentDictionary<(string, string), Lazy<Task>>());
+            var key = (DatabaseId, CollectionId);
+            var entry = entries.GetOrAdd(key, _ => new Lazy<Task>(InitializeAsync, LazyThreadSafetyMode.ExecutionAndPublication));
+            try
+            {
+                await entry.Value.ConfigureAwait(false);
+            }
+            catch
+            {
+                // Do not cache a failure: remove this exact entry, then rethrow the original exception.
+                entries.TryRemove(new KeyValuePair<(string, string), Lazy<Task>>(key, entry));
+                throw;
+            }
         }
 
         private async Task InitializeAsync()
@@ -317,6 +349,7 @@ namespace Infrastructure.Data.CosmosDb
         /// </summary>
         protected virtual async Task<TEntity> ReadItemInternalAsync(string id, PartitionKey partitionKey)
         {
+            await EnsureInitializedAsync().ConfigureAwait(false);
             try
             {
                 var response = await container.ReadItemAsync<TEntity>(id, partitionKey);
@@ -344,6 +377,7 @@ namespace Infrastructure.Data.CosmosDb
         /// </summary>
         protected virtual async Task<IEnumerable<TEntity>> QueryAllItemsInternalAsync()
         {
+            await EnsureInitializedAsync().ConfigureAwait(false);
             var iterator = container.GetItemLinqQueryable<TEntity>().ToFeedIterator();
             var results = new List<TEntity>();
             while (iterator.HasMoreResults)
@@ -367,6 +401,7 @@ namespace Infrastructure.Data.CosmosDb
         /// </summary>
         protected virtual async Task<IEnumerable<TEntity>> QueryItemsInternalAsync(Expression<Func<TEntity, bool>> predicate)
         {
+            await EnsureInitializedAsync().ConfigureAwait(false);
             var queryable = container.GetItemLinqQueryable<TEntity>().Where(predicate);
             var iterator = queryable.ToFeedIterator();
             var results = new List<TEntity>();
@@ -405,6 +440,7 @@ namespace Infrastructure.Data.CosmosDb
                 ResolvedIdProperty.SetValue(item, id);
             }
 
+            await EnsureInitializedAsync().ConfigureAwait(false);
             await container.CreateItemAsync(item, ResolvePartitionKey(item)).ConfigureAwait(false);
             return id;
         }
@@ -422,6 +458,7 @@ namespace Infrastructure.Data.CosmosDb
         /// </summary>
         protected virtual async Task ReplaceItemInternalAsync(TEntity item, string id)
         {
+            await EnsureInitializedAsync().ConfigureAwait(false);
             await container.ReplaceItemAsync(item, id, ResolvePartitionKey(item)).ConfigureAwait(false);
         }
 
@@ -476,6 +513,7 @@ namespace Infrastructure.Data.CosmosDb
         /// </summary>
         protected virtual async Task DeleteItemInternalAsync(string id, PartitionKey partitionKey)
         {
+            await EnsureInitializedAsync().ConfigureAwait(false);
             await container.DeleteItemAsync<TEntity>(id, partitionKey).ConfigureAwait(false);
         }
 
@@ -487,6 +525,7 @@ namespace Infrastructure.Data.CosmosDb
         /// </summary>
         protected virtual async Task DeleteItemInternalAsync(TEntity entity, string id)
         {
+            await EnsureInitializedAsync().ConfigureAwait(false);
             await container.DeleteItemAsync<TEntity>(id, ResolvePartitionKey(entity)).ConfigureAwait(false);
         }
 
