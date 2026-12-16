@@ -4,14 +4,21 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+- The typed-key API. `Repository<TEntity>` now also implements `IRepository<TEntity, string>` from `Infrastructure.Data.Abstractions` 10.1.0, with new virtual members `GetByID(string id)`, `FindByID(string id)`, `DeleteBy(string id)` and `Update(TEntity item, string id)`. They behave like the `dynamic` members called with a `string`. `Add` returns the id as `string` through an explicit implementation of `IAdd<TEntity, string>`: call it through `IRepository<TEntity, string>` (#7).
+
+### Deprecated
+- The `dynamic` members `GetByID(dynamic)`, `FindByID(dynamic)`, `DeleteBy(dynamic)`, `Update(TEntity, dynamic)` and `Add(TEntity)` (returns `Task<dynamic>`) are `[Obsolete]`. They are removed in 11.0.0. A subclass that overrides one gets CS0672: override the typed member instead. A call with a non-string key, such as a `Guid`, still compiles and warns with CS0618: pass `key.ToString()` (#7).
+
+### Changed
+- `Infrastructure.Data.Abstractions` 8.0.0 → 10.1.0. The obsolete `IRepository<TEntity>` stays implemented for compatibility (#7).
+- `PackageRequireLicenseAcceptance` is `false`. The MIT license does not need acceptance at install (#27).
+- Package validation baseline version moved from `10.2.1` to `10.2.2` (the release that restored the 8.0.0 members). `dotnet pack` now fails on an accidental breaking change against 10.2.2. The permanent 8.0.0 API check (`eng/check-api-compat.sh`) is unchanged. Repository tooling only — no change to the published library.
+
 ### Fixed
 - The obsolete 8.0.0 constructors (`Repository(IOptions<Settings>, ...)`) no longer create a `CosmosClient` for each repository instance. They share one client per `Endpoint` and `Key` for the application lifetime. With a Scoped registration, 10.2.2 created a client on every request and never disposed it (#32).
 - The obsolete 8.0.0 constructors connect in Gateway mode (HTTPS, port 443), as 8.0.0 did. 10.2.2 used the SDK default, Direct mode (TCP) (#32).
 - `Settings.TimeOut` no longer sets the request timeout; the SDK default applies. In 8.0.0 it had no effect on requests: it was set after the client was built (#32).
-
-### Changed
-- `PackageRequireLicenseAcceptance` is `false`. The MIT license does not need acceptance at install (#27).
-- Package validation baseline version moved from `10.2.1` to `10.2.2` (the release that restored the 8.0.0 members). `dotnet pack` now fails on an accidental breaking change against 10.2.2. The permanent 8.0.0 API check (`eng/check-api-compat.sh`) is unchanged. Repository tooling only — no change to the published library.
 
 ## [10.2.2] - 2026-12-11
 
