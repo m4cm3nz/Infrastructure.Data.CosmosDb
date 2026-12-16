@@ -4,18 +4,25 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+- The typed-key API. `Repository<TEntity>` now also implements `IRepository<TEntity, string>` from `Infrastructure.Data.Abstractions` 10.1.0, with new virtual members `GetByID(string id)`, `FindByID(string id)`, `DeleteBy(string id)` and `Update(TEntity item, string id)`. In 10.x they call the `dynamic` members, so a subclass that overrides a `dynamic` member keeps working. `Add` returns the id as `string` through an explicit implementation of `IAdd<TEntity, string>`: call it through `IRepository<TEntity, string>` (#7).
+
+### Changed
+- `Infrastructure.Data.Abstractions` 8.0.0 → 10.1.0. The obsolete `IRepository<TEntity>` stays implemented for compatibility (#7).
+- `PackageRequireLicenseAcceptance` is `false`. The MIT license does not need acceptance at install (#27).
+- Package validation baseline version moved from `10.2.1` to `10.2.2` (the release that restored the 8.0.0 members). `dotnet pack` now fails on an accidental breaking change against 10.2.2. The permanent 8.0.0 API check (`eng/check-api-compat.sh`) is unchanged. Repository tooling only — no change to the published library.
+- The repository constructors no longer create the database and the container. They are created on the first operation, once per `CosmosClient`, database id and container id for the application lifetime. Concurrent first calls create them once, and a failed attempt is not cached: the next call tries again. A connection error now surfaces on the first operation, not in the constructor (so not at DI resolution), and a Scoped or Transient repository no longer makes network calls when it is created. The constructor was sync-over-async and ran on every instance (#10).
+- New protected, non-virtual `EnsureInitializedAsync()`. The base `*InternalAsync` methods call it. A subclass that overrides one of them without calling the base method must call it before it uses the container. The virtual `CreateDatabaseIfNotExistsAsync` and `CreateCollectionIfNotExistsAsync` are still called, now lazily: when two repository types share a container, only the overrides of the first one that runs are called (#10).
+- Minimum dependency versions raised: `Microsoft.Azure.Cosmos` 3.61.0 → 3.64.0, `Microsoft.Extensions.Options` 10.0.8 → 10.0.16 (still the 10.0.x line). `Newtonsoft.Json` stays an explicit dependency (13.0.4, already the latest 13.x). (#6)
+- Test and tooling packages updated (`NUnit.Analyzers` 4.15.0 → 4.16.0, `Microsoft.Extensions.DependencyInjection` 10.0.8 → 10.0.16 in the unit and integration tests); the integration test teardown method is now `static`, as the new analyzer rule NUnit1039 requires. Repository tooling only — no change to the published library.
+
+### Deprecated
+- The `dynamic` members `GetByID(dynamic)`, `FindByID(dynamic)`, `DeleteBy(dynamic)`, `Update(TEntity, dynamic)` and `Add(TEntity)` (returns `Task<dynamic>`) are `[Obsolete]`. They are removed in 11.0.0. A subclass that overrides one gets CS0672: override the typed member instead. A call with a non-string key, such as a `Guid`, still compiles and warns with CS0618: pass `key.ToString()` (#7).
+
 ### Fixed
 - The obsolete 8.0.0 constructors (`Repository(IOptions<Settings>, ...)`) no longer create a `CosmosClient` for each repository instance. They share one client per `Endpoint` and `Key` for the application lifetime. With a Scoped registration, 10.2.2 created a client on every request and never disposed it (#32).
 - The obsolete 8.0.0 constructors connect in Gateway mode (HTTPS, port 443), as 8.0.0 did. 10.2.2 used the SDK default, Direct mode (TCP) (#32).
 - `Settings.TimeOut` no longer sets the request timeout; the SDK default applies. In 8.0.0 it had no effect on requests: it was set after the client was built (#32).
-
-### Changed
-- The repository constructors no longer create the database and the container. They are created on the first operation, once per `CosmosClient`, database id and container id for the application lifetime. Concurrent first calls create them once, and a failed attempt is not cached: the next call tries again. A connection error now surfaces on the first operation, not in the constructor (so not at DI resolution), and a Scoped or Transient repository no longer makes network calls when it is created. The constructor was sync-over-async and ran on every instance (#10).
-- New protected, non-virtual `EnsureInitializedAsync()`. The base `*InternalAsync` methods call it. A subclass that overrides one of them without calling the base method must call it before it uses the container. The virtual `CreateDatabaseIfNotExistsAsync` and `CreateCollectionIfNotExistsAsync` are still called, now lazily: when two repository types share a container, only the overrides of the first one that runs are called (#10).
-- `PackageRequireLicenseAcceptance` is `false`. The MIT license does not need acceptance at install (#27).
-- Minimum dependency versions raised: `Microsoft.Azure.Cosmos` 3.61.0 → 3.64.0, `Microsoft.Extensions.Options` 10.0.8 → 10.0.16 (still the 10.0.x line). `Newtonsoft.Json` stays an explicit dependency (13.0.4, already the latest 13.x). (#6)
-- Test and tooling packages updated (`NUnit.Analyzers` 4.15.0 → 4.16.0, `Microsoft.Extensions.DependencyInjection` 10.0.8 → 10.0.16 in the unit and integration tests); the integration test teardown method is now `static`, as the new analyzer rule NUnit1039 requires. Repository tooling only — no change to the published library.
-- Package validation baseline version moved from `10.2.1` to `10.2.2` (the release that restored the 8.0.0 members). `dotnet pack` now fails on an accidental breaking change against 10.2.2. The permanent 8.0.0 API check (`eng/check-api-compat.sh`) is unchanged. Repository tooling only — no change to the published library.
 
 ## [10.2.2] - 2026-12-11
 

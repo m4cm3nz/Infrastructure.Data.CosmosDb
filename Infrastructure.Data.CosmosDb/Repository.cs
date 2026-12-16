@@ -16,7 +16,8 @@ using System.Threading.Tasks;
 namespace Infrastructure.Data.CosmosDb
 {
     /// <summary>
-    /// Abstract base repository for Azure Cosmos DB, implementing <see cref="IRepository{TEntity}"/>.
+    /// Abstract base repository for Azure Cosmos DB, implementing <see cref="IRepository{TEntity, TKey}"/> with <c>string</c> keys
+    /// and, for compatibility, the obsolete <see cref="IRepository{TEntity}"/>.
     /// Requires an injected <see cref="CosmosClient"/> singleton. Creates the database and the container
     /// on first use (see <see cref="EnsureInitializedAsync"/>), and delegates all data access to overridable protected methods
     /// for easy customization and unit testing.
@@ -32,7 +33,9 @@ namespace Infrastructure.Data.CosmosDb
     /// The <see cref="CosmosClient"/> must be configured with a serializer that maps the chosen
     /// property to the JSON field <c>id</c> (e.g. camelCase naming policy for <c>Id</c>).
     /// </typeparam>
-    public abstract class Repository<TEntity> : IRepository<TEntity> where TEntity : class
+#pragma warning disable CS0618 // IRepository<TEntity> is obsolete in Abstractions 10.x. It stays for 10.x clients; removed in 11.0.0.
+    public abstract class Repository<TEntity> : IRepository<TEntity>, IRepository<TEntity, string> where TEntity : class
+#pragma warning restore CS0618
     {
         private readonly string DatabaseId;
         private readonly string CollectionId;
@@ -323,10 +326,23 @@ namespace Infrastructure.Data.CosmosDb
         /// Only valid for containers without a configured partition key (<c>PartitionKey.None</c>).
         /// For any container with a partition key, use <see cref="GetByID(string, string)"/> instead.
         /// </summary>
+        [Obsolete("Use GetByID(string id). The dynamic overload is removed in 11.0.0.")]
         public virtual async Task<TEntity> GetByID(dynamic id)
         {
             return await ReadItemInternalAsync(id.ToString());
         }
+
+        /// <summary>
+        /// Returns the entity with the given id, or <c>null</c> if not found.
+        /// Only valid for containers without a configured partition key (<c>PartitionKey.None</c>).
+        /// For any container with a partition key, use <see cref="GetByID(string, string)"/> instead.
+        /// </summary>
+        // 10.x: calls the obsolete dynamic member, so a subclass that overrides it keeps working when a caller
+        // passes a string. 11.0.0 (#9) removes the dynamic member and moves the body here.
+        public virtual Task<TEntity> GetByID(string id)
+#pragma warning disable CS0618
+            => GetByID((object)id);
+#pragma warning restore CS0618
 
         /// <summary>
         /// Returns the entity identified by <paramref name="id"/> and <paramref name="partitionKeyValue"/>,
@@ -420,9 +436,24 @@ namespace Infrastructure.Data.CosmosDb
         /// Thrown when <typeparamref name="TEntity"/> does not expose an <c>Id</c> or <c>id</c> property,
         /// or when the partition key path resolves to a null value on the entity.
         /// </exception>
+        [Obsolete("In 11.0.0 Add returns Task<string>. To get the typed id now, call Add through IRepository<TEntity, string>.")]
         public virtual async Task<dynamic> Add(TEntity item)
         {
             return await CreateItemInternalAsync(item);
+        }
+
+        /// <summary>
+        /// Inserts the entity and returns the generated id. Typed-key counterpart of <see cref="Add(TEntity)"/>:
+        /// call it through <see cref="IRepository{TEntity, TKey}"/>.
+        /// </summary>
+        // 10.x: calls the obsolete dynamic member, so a subclass that overrides it keeps working when a caller
+        // passes a string. 11.0.0 (#9) removes the dynamic member and moves the body here.
+        async Task<string> IAdd<TEntity, string>.Add(TEntity entity)
+        {
+#pragma warning disable CS0618
+            object id = await Add(entity);
+#pragma warning restore CS0618
+            return id?.ToString();
         }
 
         /// <summary>
@@ -448,10 +479,21 @@ namespace Infrastructure.Data.CosmosDb
         /// <summary>
         /// Replaces the entity with the given id.
         /// </summary>
+        [Obsolete("Use Update(TEntity item, string id). The dynamic overload is removed in 11.0.0.")]
         public virtual async Task Update(TEntity item, dynamic id)
         {
             await ReplaceItemInternalAsync(item, id.ToString());
         }
+
+        /// <summary>
+        /// Replaces the entity with the given id.
+        /// </summary>
+        // 10.x: calls the obsolete dynamic member, so a subclass that overrides it keeps working when a caller
+        // passes a string. 11.0.0 (#9) removes the dynamic member and moves the body here.
+        public virtual Task Update(TEntity item, string id)
+#pragma warning disable CS0618
+            => Update(item, (object)id);
+#pragma warning restore CS0618
 
         /// <summary>
         /// Core replace operation. Override to customize update behavior.
@@ -467,10 +509,23 @@ namespace Infrastructure.Data.CosmosDb
         /// Only valid for containers without a configured partition key (<c>PartitionKey.None</c>).
         /// For any container with a partition key, use <see cref="DeleteBy(string, string)"/> instead.
         /// </summary>
+        [Obsolete("Use DeleteBy(string id). The dynamic overload is removed in 11.0.0.")]
         public virtual async Task DeleteBy(dynamic id)
         {
             await DeleteItemInternalAsync(id.ToString());
         }
+
+        /// <summary>
+        /// Deletes the entity with the given id.
+        /// Only valid for containers without a configured partition key (<c>PartitionKey.None</c>).
+        /// For any container with a partition key, use <see cref="DeleteBy(string, string)"/> instead.
+        /// </summary>
+        // 10.x: calls the obsolete dynamic member, so a subclass that overrides it keeps working when a caller
+        // passes a string. 11.0.0 (#9) removes the dynamic member and moves the body here.
+        public virtual Task DeleteBy(string id)
+#pragma warning disable CS0618
+            => DeleteBy((object)id);
+#pragma warning restore CS0618
 
         /// <summary>
         /// Deletes the entity identified by <paramref name="id"/> and <paramref name="partitionKeyValue"/>.
@@ -534,10 +589,26 @@ namespace Infrastructure.Data.CosmosDb
         /// Only valid for containers without a configured partition key (<c>PartitionKey.None</c>).
         /// For any container with a partition key, use <see cref="FindByID(string, string)"/> instead.
         /// </summary>
+        [Obsolete("Use FindByID(string id). The dynamic overload is removed in 11.0.0.")]
         public virtual async Task<bool> FindByID(dynamic identity)
         {
-            return (await GetByID(identity)) != null;
+            // Cast to object so the call keeps binding to GetByID(dynamic), which subclasses may override.
+#pragma warning disable CS0618
+            return (await GetByID((object)identity)) != null;
+#pragma warning restore CS0618
         }
+
+        /// <summary>
+        /// Returns <c>true</c> if an entity with the given id exists.
+        /// Only valid for containers without a configured partition key (<c>PartitionKey.None</c>).
+        /// For any container with a partition key, use <see cref="FindByID(string, string)"/> instead.
+        /// </summary>
+        // 10.x: calls the obsolete dynamic member, so a subclass that overrides it keeps working when a caller
+        // passes a string. 11.0.0 (#9) removes the dynamic member and moves the body here.
+        public virtual Task<bool> FindByID(string id)
+#pragma warning disable CS0618
+            => FindByID((object)id);
+#pragma warning restore CS0618
 
         /// <summary>
         /// Returns <c>true</c> if an entity with the given <paramref name="id"/> and

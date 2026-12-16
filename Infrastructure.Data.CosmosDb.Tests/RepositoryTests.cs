@@ -1,3 +1,4 @@
+#pragma warning disable CS0618 // These tests exercise the obsolete dynamic API on purpose (it stays until 11.0.0).
 using Infrastructure.Data.CosmosDb;
 using Microsoft.Azure.Cosmos;
 using System;
